@@ -380,5 +380,11 @@ fn profile(p: &ProfileInfo, open: bool) -> Profile {
 }
 
 fn item(e: &Entry) -> Item {
-    Item { id: e.id(), title: e.title.clone(), username: e.username.clone(), site: e.url.clone() }
+    Item {
+        id: e.id(),
+        title: e.title.clone(),
+        username: e.username.clone(),
+        site: e.url.clone(),
+        used_at: e.last_used_at(),
+    }
 }

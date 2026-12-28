@@ -105,6 +105,9 @@ pub struct Item {
     pub title: String,
     pub username: String,
     pub site: String,
+    /// Unix seconds.
+    #[serde(default)]
+    pub used_at: Option<u64>,
 }
 
 /// `None` at a clean end of input.

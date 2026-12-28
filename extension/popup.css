@@ -70,4 +70,4 @@ footer { margin-top: 14px; padding-top: 12px; border-top: 1px solid #a0c3f026; }
 #typed { width: 100%; margin-bottom: 10px; }
 .switch { display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; }
 .switch input { width: 19px; height: 19px; margin: 0; accent-color: var(--a); }
-#catch-note { margin: 2px 0 0; font-size: 13.5px; color: #b9c7dd; }
+#access-note { margin: 2px 0 0; font-size: 13.5px; color: #b9c7dd; }

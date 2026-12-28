@@ -35,7 +35,11 @@ Use it
 Alt+Shift+L   fill the login for this page
 Alt+Shift+V   open Veyl's popup
 
-To be asked about new logins, open the popup, turn on "Offer to save new logins"
-and choose Allow. The browser words this as reading data on all websites. It is
-off until you turn it on. Without it you can still save by hand: type the login,
-open the popup and choose "Save the login typed on this page".
+At the bottom of the popup are two switches, both off until you turn them on:
+
+- "Show logins on login forms": click a login box and choose from a list.
+- "Offer to save new logins": Veyl asks after you log in somewhere new.
+
+The browser asks you to allow either one, and words it as reading data on all
+websites. Without them you can still use the shortcuts, and save by hand: type the
+login, open the popup and choose "Save the login typed on this page".

@@ -69,16 +69,22 @@ data and one build, so it is evidence, not proof. It was not repeated on Windows
 
 - **At first it cannot see your browsing.** It has no access to websites. It can
   touch a page only after you press its button or shortcut there, and only that tab.
-- **Offering to save logins needs more.** If you turn that on, the browser gives it
-  access to all `https` websites. A small script on each page then watches for a
-  password form being sent, and does nothing else. Turning it off gives the access
-  back.
+- **Two switches need more**, and both are off at first: showing logins on login
+  forms, and offering to save new ones. Either gives it access to all `https`
+  websites, for a small script that watches for login forms. Turning both off gives
+  the access back.
+- **The list on a login form** is a page of the extension's own, in a frame. The
+  website cannot read it, press its buttons, or fake a click in it. If something
+  covers, fades or distorts it, the browser says so and Veyl refuses to fill.
+- **What a website can notice** while that is on: that something was added to its
+  form, so that you use Veyl, and that you have a login there or Veyl is locked. It
+  does not learn how many logins, or which, until you choose one.
 - **A login waiting for your answer** is held in the browser's memory for at most
   five minutes. One waiting for you to unlock a profile is held by the app for the
   same time. Neither is written to disk.
 - **The "never" list** is stored by the browser, unencrypted: only site names.
-- **It adds nothing to pages.** Buttons drawn inside a page can be covered or
-  disguised by that page, so Veyl keeps everything in its own popup.
+- **Otherwise it adds nothing to pages.** With the first switch off, everything stays
+  in Veyl's own popup.
 - **The app decides what matches.** Before releasing a login it compares the
   entry's website with the page's address, as reported by the browser. Look-alike
   names, other sites and unencrypted pages are refused.
@@ -99,7 +105,9 @@ filled into it.
 - Linux, with a real Secret Service keychain.
 - The Windows build under Wine, including its credential store, registry entries
   and named pipe.
-- The extension in Chromium 159 on Linux, with the Linux app, including saving.
+- The extension in Chromium 159 on Linux, with the Linux app, including saving
+  and picking a login on the page. Also on pages that cover the list, make it nearly
+  invisible, fake clicks, or use the strictest security headers.
 - 4,000 randomly damaged vault files: each was refused, with no crash.
 - Every control has a name for screen readers and can be reached by keyboard.
 - The installer and uninstaller, under Wine.

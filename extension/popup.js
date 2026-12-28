@@ -1,4 +1,4 @@
-import { ask, currentPage, explain, fill, hasTyped, readTyped } from "./veyl.js";
+import { ask, currentPage, explain, fill, hasTyped, readTyped, switches } from "./veyl.js";
 
 const $ = (id) => document.getElementById(id);
 const page = await currentPage();
@@ -171,17 +171,25 @@ function showOffer(offer) {
   document.activeElement?.blur();
 }
 
-$("catch").checked = await chrome.permissions.contains(PAGES);
-$("catch-note").hidden = $("catch").checked;
-$("catch").onchange = async () => {
-  // The browser asks the person itself. That may close this popup, so
-  // background.js does the rest when the answer comes.
-  const on = $("catch").checked;
-  const done = on ? await chrome.permissions.request(PAGES) : await chrome.permissions.remove(PAGES);
-  $("catch").checked = done === on;
-  $("catch-note").hidden = $("catch").checked;
-  if (on && done) say("On. Reload pages that are already open.", true);
+const on = await switches();
+const showSwitches = () => {
+  for (const which of ["show", "save"]) $(which).checked = on[which];
+  $("access-note").hidden = on.show || on.save;
 };
+showSwitches();
+for (const which of ["show", "save"]) {
+  $(which).onchange = async () => {
+    const want = { ...on, [which]: $(which).checked };
+    // Noted first: the browser asks the person itself, which may close this
+    // popup. If they refuse, both count as off whatever is noted here.
+    await chrome.storage.local.set(want);
+    if (want.show || want.save) await chrome.permissions.request(PAGES);
+    else await chrome.permissions.remove(PAGES);
+    Object.assign(on, await switches());
+    showSwitches();
+    if (on[which]) say("On", true);
+  };
+}
 
 $("typed").onclick = async () => {
   const login = await readTyped(page);

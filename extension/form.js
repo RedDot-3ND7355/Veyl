@@ -28,6 +28,9 @@ globalThis.veylForm ??= (() => {
     );
   }
 
+  // The field that the person chose a login for. Set by suggest.js.
+  let chosen = null;
+
   const hint = (el) => (el.autocomplete || "").toLowerCase();
   const isCode = (el) => hint(el).includes("one-time-code");
   const isNew = (el) => hint(el).includes("new-password");
@@ -61,12 +64,60 @@ globalThis.veylForm ??= (() => {
       new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText" }),
     );
     el.dispatchEvent(new Event("change", { bubbles: true }));
+    tint(el);
     return true;
+  }
+
+  /** Colours a filled field until it is typed in. Leaves its styles alone. */
+  function tint(el) {
+    const look = { backgroundColor: "#e3f7fd", color: "#17211b", webkitTextFillColor: "#17211b" };
+    const shade = el.animate([look, look], { duration: 1, fill: "forwards" });
+    const typed = (e) => {
+      if (!e.isTrusted) return;
+      shade.cancel();
+      el.removeEventListener("input", typed);
+    };
+    el.addEventListener("input", typed);
+  }
+
+  /** Password fields that ask for the password someone already has. */
+  function secretsIn(shown) {
+    const all = shown.filter((el) => el.type === "password" && !isCode(el));
+    // Two in one form, neither marked as the current one: a sign-up form.
+    const twins = (el) => all.some((o) => o !== el && o.form === el.form);
+    return all.filter((el) => !isNew(el) && (hint(el).includes("current-password") || !twins(el)));
+  }
+
+  /** Fields worth offering a login on. Stricter than filling, which is asked for. */
+  function loginFields() {
+    const shown = inputs().filter(usable);
+    const secrets = secretsIn(shown);
+    if (secrets.length) {
+      return [...new Set(secrets.flatMap((el) => [nameFor(shown, el), el]))].filter(Boolean);
+    }
+    const name = nameAlone(shown);
+    if (!name) return [];
+    const { id, className, action } = name.form ?? {};
+    // Not every email box is a login: newsletters have them too.
+    const about = [location.pathname, location.host, id, className, action].map(String).join(" ");
+    const isLogin = /log.?[io]n|sign.?in|auth|sso|session/i.test(about);
+    return hint(name).includes("username") || isLogin ? [name] : [];
   }
 
   /** Never submits. False if there was nothing to fill. */
   function fill(username, password) {
     const shown = inputs().filter(usable);
+    if (chosen?.isConnected) {
+      const field = chosen;
+      chosen = null;
+      if (field.type === "password") {
+        const named = put(nameFor(shown, field), username);
+        return put(field, password) || named;
+      }
+      const secret = secretsIn(shown).find((el) => nameFor(shown, el) === field);
+      const named = put(field, username);
+      return put(secret, password) || named;
+    }
     const secrets = shown.filter((el) => el.type === "password" && !isNew(el) && !isCode(el));
     // Prefer the form the person is in.
     const active = document.activeElement;
@@ -93,5 +144,9 @@ globalThis.veylForm ??= (() => {
 
   const asksForPassword = () => inputs().some((el) => el.type === "password" && usable(el));
 
-  return { fill, read, asksForPassword };
+  const choose = (el) => {
+    chosen = el;
+  };
+
+  return { fill, read, asksForPassword, loginFields, choose };
 })();

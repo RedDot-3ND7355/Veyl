@@ -1,5 +1,5 @@
-// The keyboard shortcut, and saving logins.
-import { ask, currentPage, fill } from "./veyl.js";
+// The keyboard shortcut, saving logins, and the number on the button.
+import { ask, currentPage, fill, switches } from "./veyl.js";
 
 chrome.commands.onCommand.addListener(async (command) => {
   if (command !== "fill") return;
@@ -8,17 +8,23 @@ chrome.commands.onCommand.addListener(async (command) => {
     const reply = await ask({ type: "list", url: page.url });
     // With a choice to make or a problem to explain, show the popup instead.
     if (reply.type === "list" && reply.matches.length === 1) {
-      if (!(await fill(page, reply.matches[0].id))) return tick();
+      if (!(await fill(page, reply.matches[0].id))) return tick(page.tabId);
     }
   }
   chrome.action.openPopup().catch(() => {});
 });
 
 /** A brief tick on the toolbar button. */
-async function tick() {
-  await chrome.action.setBadgeBackgroundColor({ color: "#7ce5b5" });
-  await chrome.action.setBadgeText({ text: "✓" });
-  setTimeout(() => chrome.action.setBadgeText({ text: "" }), 1800);
+async function tick(tabId) {
+  const before = await chrome.action.getBadgeText({ tabId });
+  await badge(tabId, "✓", "#7ce5b5");
+  setTimeout(() => badge(tabId, before === "+" || before === "✓" ? "" : before), 1800);
+}
+
+/** Text on the toolbar button, for one tab. The tab may be gone by now. */
+async function badge(tabId, text, color = "#4fd8ff") {
+  await chrome.action.setBadgeBackgroundColor({ tabId, color }).catch(() => {});
+  await chrome.action.setBadgeText({ tabId, text }).catch(() => {});
 }
 
 // ---- Logins on their way to being saved ----
@@ -48,12 +54,12 @@ async function hold(tabId, login) {
 
 async function drop(tabId) {
   await chrome.storage.session.remove(key(tabId));
-  await chrome.action.setBadgeText({ tabId, text: "" }).catch(() => {});
+  if ((await chrome.action.getBadgeText({ tabId }).catch(() => "")) === "+") await badge(tabId, "");
 }
 
 chrome.alarms.onAlarm.addListener(async () => {
   for (const name of Object.keys(await chrome.storage.session.get(null))) {
-    await held(Number(name.slice("login-".length)));
+    if (name.startsWith("login-")) await held(Number(name.slice("login-".length)));
   }
 });
 chrome.tabs.onRemoved.addListener(drop);
@@ -84,8 +90,7 @@ async function consider(tabId) {
 
 /** Shows the offer: a mark on the button, and the popup if the tab is in front. */
 async function offer(tabId) {
-  await chrome.action.setBadgeBackgroundColor({ tabId, color: "#4fd8ff" }).catch(() => {});
-  await chrome.action.setBadgeText({ tabId, text: "+" }).catch(() => {});
+  await badge(tabId, "+");
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   // Fails if the window is not in front. The mark stays, so nothing is lost.
   if (tab?.active) await chrome.action.openPopup({ windowId: tab.windowId }).catch(() => {});
@@ -111,6 +116,18 @@ async function fromPage(message, { tab, url }) {
     const login = await held(tab.id);
     if (login?.password && !login.offer && (await consider(tab.id))) await offer(tab.id);
   }
+}
+
+/**
+ * From suggest.js: the page has a login form. Counts the logins for it, and
+ * says whether there is anything to show there, but not what.
+ */
+async function count({ tab, url }) {
+  if (!(await switches()).show) return { show: false, rows: 0 };
+  const reply = await ask({ type: "list", url });
+  const rows = reply.type === "list" ? reply.matches.length : 0;
+  if (!(await held(tab.id))?.offer) await badge(tab.id, rows ? String(rows) : "");
+  return { show: rows > 0 || ["locked", "not_running"].includes(reply.type), rows };
 }
 
 /** What the popup may know. The password itself stays here. */
@@ -149,7 +166,7 @@ const popup = {
     const reply = await ask({ type: "save", url, username, password, profile });
     if (["done", "unlock"].includes(reply.type)) {
       await drop(tabId);
-      if (reply.type === "done") await tick();
+      if (reply.type === "done") await tick(tabId);
     }
     return reply;
   },
@@ -173,38 +190,69 @@ const popup = {
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id) return;
-  if (sender.origin === location.origin && Object.hasOwn(popup, message.type)) {
+  if (sender.url === chrome.runtime.getURL("popup.html") && Object.hasOwn(popup, message.type)) {
     popup[message.type](message).then(respond);
     return true;
   }
   if (sender.tab && sender.frameId === 0 && sender.url?.startsWith("https://")) {
+    if (message.type === "form") {
+      count(sender).then(respond);
+      return true;
+    }
     fromPage(message, sender);
   }
 });
 
-// ---- Turning the offers on and off ----
+// ---- What runs in pages ----
 
 const PAGES = { origins: ["https://*/*"] };
+const SCRIPTS = {
+  save: { js: ["form.js", "capture.js"], runAt: "document_start" },
+  show: { js: ["form.js", "suggest.js"], runAt: "document_idle" },
+};
 
-/** Runs capture.js on pages exactly when the person has allowed it. */
+/** The browser runs the scripts on pages that load from now on, not on these. */
+async function startOnOpenPages(id) {
+  const tabs = await chrome.tabs.query({ url: PAGES.origins, discarded: false });
+  const start = (tab) =>
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: SCRIPTS[id].js });
+  // Some pages are off limits to every extension.
+  await Promise.allSettled(tabs.map(start));
+}
+
+/** Runs each script on pages exactly when the person has allowed it. */
 async function sync() {
-  const allowed = await chrome.permissions.contains(PAGES);
-  const [running] = await chrome.scripting.getRegisteredContentScripts({ ids: ["capture"] });
-  if (allowed && !running) {
-    await chrome.scripting.registerContentScripts([
-      {
-        id: "capture",
-        matches: PAGES.origins,
-        js: ["form.js", "capture.js"],
-        runAt: "document_start",
-        persistAcrossSessions: true,
-      },
-    ]);
-  } else if (!allowed && running) {
-    await chrome.scripting.unregisterContentScripts({ ids: ["capture"] });
+  const on = await switches();
+  const running = await chrome.scripting.getRegisteredContentScripts();
+  // Left by earlier versions.
+  const old = running.map((r) => r.id).filter((id) => !Object.hasOwn(SCRIPTS, id));
+  if (old.length) await chrome.scripting.unregisterContentScripts({ ids: old });
+  for (const [id, script] of Object.entries(SCRIPTS)) {
+    const runs = running.some((r) => r.id === id);
+    if (on[id] && !runs) {
+      await chrome.scripting.registerContentScripts([
+        { id, matches: PAGES.origins, persistAcrossSessions: true, ...script },
+      ]);
+      await startOnOpenPages(id);
+    } else if (!on[id] && runs) {
+      await chrome.scripting.unregisterContentScripts({ ids: [id] });
+    }
   }
 }
-chrome.permissions.onAdded.addListener(sync);
-chrome.permissions.onRemoved.addListener(sync);
-chrome.runtime.onInstalled.addListener(sync);
-chrome.runtime.onStartup.addListener(sync);
+
+// One at a time, as several of these can happen together.
+let turn = Promise.resolve();
+const later = () => {
+  turn = turn.then(sync).catch(console.error);
+};
+chrome.permissions.onAdded.addListener(later);
+chrome.permissions.onRemoved.addListener(later);
+chrome.storage.local.onChanged.addListener(later);
+chrome.runtime.onInstalled.addListener(later);
+chrome.runtime.onStartup.addListener(async () => {
+  later();
+  await turn;
+  // Pages from last time can be quicker than the browser's own start.
+  const on = await switches();
+  for (const id of Object.keys(SCRIPTS)) if (on[id]) await startOnOpenPages(id);
+});

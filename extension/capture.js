@@ -1,7 +1,8 @@
 // Runs on pages only while "Offer to save new logins" is on. Notices a login
 // being sent, and whether it seems to have worked. It shows nothing in the page
 // and decides nothing: background.js does.
-{
+if (!globalThis.veylCapture) {
+  globalThis.veylCapture = true;
   const tell = (message) => chrome.runtime.sendMessage(message).catch(() => {});
   let watch = 0;
 

@@ -32,6 +32,23 @@ If a site has several logins, Alt+Shift+L opens the popup so you can choose. If 
 key does nothing, another extension may have it: change it at
 `chrome://extensions/shortcuts`.
 
+## Pick a login on the page
+
+Turn on **Show logins on login forms** at the bottom of the popup. The browser asks
+for access to websites, because Veyl has to notice login forms.
+
+- Click a username or password box, or reach it with Tab. Your logins for that site
+  open under it. Choose one and it is filled in. You still log in yourself.
+- With the keyboard: down arrow to go into the list, Enter to fill, Escape to close.
+- Veyl's mark in the box opens and closes the list.
+- The number on Veyl's toolbar button is how many logins the open profile has for a
+  page with a login form.
+- If Veyl is locked or closed, a button there opens it. The list follows by itself.
+- With nothing saved for the site, nothing is added to the page.
+
+If the browser's own password list appears as well, turn that off in the browser's
+password settings.
+
 ## Be asked about new logins
 
 Turn on **Offer to save new logins** at the bottom of the popup. The browser asks
@@ -48,6 +65,8 @@ to save in. If the browser cannot open it, the button shows a **+** instead.
 - **Never for this site** stops the question there. Turning the offer off and on
   does not reset that list; removing the extension does.
 
+Both switches use the same access. Turning both off gives it back.
+
 ## Which pages match
 
 | The entry says | It fills on | It does not fill on |
@@ -60,4 +79,4 @@ to save in. If the browser cannot open it, the button shows a **+** instead.
 ## Not there yet
 
 - Firefox.
-- Login forms inside a frame from another site.
+- Login forms inside a frame. Copy the login from the popup instead.

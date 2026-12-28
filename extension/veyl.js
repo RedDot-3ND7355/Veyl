@@ -19,13 +19,17 @@ export async function ask(request) {
  */
 export async function currentPage() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id) return null;
+  return tab?.id ? pageIn(tab.id) : null;
+}
+
+/** The same for the page in one tab. */
+export async function pageIn(tabId) {
   try {
     const [{ documentId, result }] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
+      target: { tabId },
       func: () => location.href,
     });
-    return { tabId: tab.id, documentId, url: result };
+    return { tabId, documentId, url: result };
   } catch {
     // Browser settings, the web store and other pages extensions cannot touch.
     return null;
@@ -71,4 +75,14 @@ export function explain(reply) {
     default:
       return reply.message ?? "Something went wrong";
   }
+}
+
+/**
+ * Which of the two helpers in pages are on. Both need access to websites. Before
+ * there were two, having that access meant that saving was on.
+ */
+export async function switches() {
+  const allowed = await chrome.permissions.contains({ origins: ["https://*/*"] });
+  const { save, show } = await chrome.storage.local.get({ save: true, show: false });
+  return { save: allowed && save, show: allowed && show };
 }
