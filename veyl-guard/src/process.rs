@@ -78,6 +78,32 @@ mod tests {
         },
     };
 
+    /// Administrators may debug any program, whatever its rules say, if they
+    /// have this right switched on. Test machines do. Ordinary programs do not.
+    fn act_like_an_ordinary_program() {
+        use windows_sys::Win32::{
+            Security::{
+                AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES, SE_DEBUG_NAME,
+                SE_PRIVILEGE_REMOVED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
+            },
+            System::Threading::{GetCurrentProcess, OpenProcessToken},
+        };
+        // SAFETY: changes the rights of this process only, through locals.
+        unsafe {
+            let mut token = std::ptr::null_mut();
+            assert_ne!(
+                OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token),
+                0
+            );
+            let mut right =
+                LUID_AND_ATTRIBUTES { Luid: std::mem::zeroed(), Attributes: SE_PRIVILEGE_REMOVED };
+            LookupPrivilegeValueW(std::ptr::null(), SE_DEBUG_NAME, &mut right.Luid);
+            let change = TOKEN_PRIVILEGES { PrivilegeCount: 1, Privileges: [right] };
+            AdjustTokenPrivileges(token, 0, &change, 0, std::ptr::null_mut(), std::ptr::null_mut());
+            CloseHandle(token);
+        }
+    }
+
     /// Runs in a program of its own, because hardening cannot be undone.
     #[test]
     fn others_cannot_read_its_memory() {
@@ -93,6 +119,7 @@ mod tests {
             .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
+        act_like_an_ordinary_program();
         let open = |rights, pid| {
             // SAFETY: opens and closes a handle.
             unsafe {
