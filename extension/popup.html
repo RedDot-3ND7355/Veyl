@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Veyl</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <img src="icons/48.png" alt="" width="28" height="28">
+  <strong>Veyl</strong>
+  <span id="profile"></span>
+</header>
+<main id="offer" hidden>
+  <h1 id="offer-title"></h1>
+  <p id="offer-host"></p>
+  <label>Username<input id="offer-user" autocomplete="off" spellcheck="false" maxlength="500"></label>
+  <p id="offer-secret"></p>
+  <fieldset id="offer-to"><legend>Save in</legend><div id="offer-profiles"></div></fieldset>
+  <p id="offer-note"></p>
+  <button id="offer-save" class="primary">Save login</button>
+  <div class="pair">
+    <button id="offer-later" class="plain">Not now</button>
+    <button id="offer-never" class="plain">Never for this site</button>
+  </div>
+</main>
+<main id="vault" hidden>
+  <input id="search" type="search" placeholder="Search your vault" aria-label="Search your vault" autocomplete="off" spellcheck="false">
+  <h1 id="here-title"></h1>
+  <ul id="here"></ul>
+  <p id="hint" hidden></p>
+  <section id="others-part" hidden>
+    <h1>Other sites</h1>
+    <ul id="others"></ul>
+  </section>
+</main>
+<main id="notice" hidden>
+  <svg aria-hidden="true" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 11h12v9H6zM8.500 11V7.500a3.500 3.500 0 0 1 7 0V11"/></svg>
+  <h1 id="notice-title"></h1>
+  <p id="notice-text"></p>
+  <button id="open" class="primary">Open Veyl</button>
+</main>
+<p id="status" role="status"></p>
+<footer id="footer" hidden>
+  <button id="typed" class="plain" hidden>Save the login typed on this page</button>
+  <label class="switch"><input id="catch" type="checkbox"><span>Offer to save new logins</span></label>
+  <p id="catch-note">Veyl then sees the pages you visit, to notice when you sign in. Nothing leaves this computer.</p>
+</footer>
+<template id="row">
+  <li>
+    <button class="main"><span class="letter" aria-hidden="true"></span><span class="words"><b></b><small></small></span><span class="do"></span></button>
+    <button class="icon user"><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4.500 20c.8-4 3.700-6 7.500-6s6.700 2 7.500 6"/></svg></button>
+    <button class="icon pass"><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15.500" r="4"/><path d="M11 12.500 19.500 4M16 7.500l3 3M13.500 10l2 2"/></svg></button>
+  </li>
+</template>
+<script type="module" src="popup.js"></script>
+</body>
+</html>

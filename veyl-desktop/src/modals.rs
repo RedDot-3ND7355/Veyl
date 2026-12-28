@@ -1,0 +1,370 @@
+//! Pop-ups over the open vault.
+
+use eframe::egui::{
+    vec2, Align2, Color32, CursorIcon, Id, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+};
+use veyl_core::{pin, Color, Secret};
+use zeroize::Zeroizing;
+
+use crate::{
+    app::Veyl,
+    setup::{is_pin, new_password_fields, password_problem, show_code},
+    theme::*,
+    vault_view::{Leave, Open},
+    widgets::{self, button, button_pair, Field, Kind},
+};
+
+type Text = Zeroizing<String>;
+
+pub enum Modal {
+    Switcher,
+    Password {
+        /// After a recovery code: no old password to ask for, and no way out.
+        recovering: bool,
+        current: Text,
+        new: Text,
+        confirm: Text,
+        error: String,
+    },
+    Pin {
+        pin: Text,
+        confirm: Text,
+        error: String,
+    },
+    Code {
+        code: Secret,
+        saved: bool,
+    },
+    Profile {
+        name: String,
+        color: [u8; 3],
+    },
+    Delete {
+        typed: String,
+    },
+}
+
+impl Modal {
+    pub fn password(recovering: bool) -> Self {
+        Self::Password {
+            recovering,
+            current: Text::default(),
+            new: Text::default(),
+            confirm: Text::default(),
+            error: String::new(),
+        }
+    }
+
+    pub fn pin() -> Self {
+        Self::Pin { pin: Text::default(), confirm: Text::default(), error: String::new() }
+    }
+
+    /// Whether clicking outside or pressing Esc may close it.
+    fn dismissable(&self) -> bool {
+        !matches!(self, Self::Code { .. } | Self::Password { recovering: true, .. })
+    }
+}
+
+impl Veyl {
+    pub fn show_modal(&mut self, ui: &Ui, open: &mut Open) {
+        let Some(mut modal) = open.modal.take() else { return };
+        let mut close = false;
+        let width = if matches!(modal, Modal::Switcher) { 800.0 } else { 470.0 };
+        let kept = widgets::modal(ui, "modal", width, |ui| match &mut modal {
+            Modal::Switcher => close = self.switcher(ui, open),
+            Modal::Code { code, saved } => {
+                widgets::text(ui, "Your recovery code", title(22.0), TEXT);
+                let about =
+                    "It opens this vault if you forget your master password. Veyl shows it \
+                             only once, so print it or write it down, and keep it somewhere safe.";
+                widgets::text(ui, about, body(15.0), SOFT);
+                let (rect, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 86.0), Sense::hover());
+                let edge = Stroke::new(1.0, accent(ui.ctx()));
+                ui.painter().rect(rect, 14.0, WELL, edge, StrokeKind::Inside);
+                let half = code.expose().len() / 2;
+                let (a, b) = code.expose().split_at(half);
+                for (part, y) in [(a, -14.0), (b.trim_start_matches('-'), 14.0)] {
+                    let at = rect.center() + vec2(0.0, y);
+                    ui.painter().text(
+                        at,
+                        Align2::CENTER_CENTER,
+                        part.trim_end_matches('-'),
+                        mono(18.0),
+                        TEXT,
+                    );
+                }
+                let w = ui.available_width();
+                if button(ui, "Copy", Kind::Plain, Some(w)).clicked() {
+                    self.copy("Recovery code", code);
+                }
+                widgets::checkbox(ui, saved, "I have saved it somewhere safe");
+                ui.add_enabled_ui(*saved, |ui| {
+                    close = button(ui, "Continue", Kind::Primary, Some(w)).clicked();
+                });
+            }
+            Modal::Password { recovering, current, new, confirm, error } => {
+                let heading = if *recovering {
+                    "Choose a new master password"
+                } else {
+                    "Change master password"
+                };
+                widgets::text(ui, heading, title(22.0), TEXT);
+                if *recovering {
+                    let about =
+                        "You are in. Your old password and recovery code stop working once \
+                                 you save a new one.";
+                    widgets::text(ui, about, body(15.0), SOFT);
+                } else {
+                    let current =
+                        Field { label: "Current password", secret: true, ..Default::default() }
+                            .show(ui, Id::unique("pw-current"), current);
+                    widgets::start_here(ui, &current);
+                }
+                let (first, enter) = new_password_fields(ui, "change", new, confirm);
+                widgets::start_here(ui, &first);
+                if !error.is_empty() {
+                    widgets::text(ui, error.as_str(), body(15.0), WARN);
+                }
+                let out = if *recovering { "Lock" } else { "Cancel" };
+                let (cancel, save) =
+                    button_pair(ui, (out, Kind::Plain), ("Save password", Kind::Primary));
+                if cancel && *recovering {
+                    open.leave = Some(Leave::Lock(None));
+                }
+                close = cancel;
+                if save || enter {
+                    match password_problem(new, confirm) {
+                        Some(problem) => *error = problem,
+                        None => {
+                            let old = (!*recovering).then(|| Secret::new(current.as_str()));
+                            open.leave = Some(self.change_password(old, Secret::new(new.as_str())));
+                            close = true;
+                        }
+                    }
+                }
+            }
+            Modal::Pin { pin, confirm, error } => {
+                widgets::text(ui, "Set a PIN", title(22.0), TEXT);
+                let about = "6 digits, for this device only. Ten wrong tries in a row turn it off \
+                             until you use your master password.";
+                widgets::text(ui, about, body(15.0), SOFT);
+                let mut enter = false;
+                for (label, id, value) in
+                    [("New PIN", "pin-new", &mut *pin), ("Repeat it", "pin-again", &mut *confirm)]
+                {
+                    let r = Field { label, hint: "6 digits", secret: true, ..Default::default() }
+                        .show(ui, Id::unique(id), value);
+                    enter = widgets::entered(ui, &r);
+                    if !enter {
+                        widgets::start_here(ui, &r);
+                    }
+                    value.retain(|c| c.is_ascii_digit());
+                    value.truncate(6);
+                }
+                if !error.is_empty() {
+                    widgets::text(ui, error.as_str(), body(15.0), WARN);
+                }
+                let (cancel, save) =
+                    button_pair(ui, ("Cancel", Kind::Plain), ("Save PIN", Kind::Primary));
+                close = cancel;
+                if save || enter {
+                    if !is_pin(pin) {
+                        *error = "Type 6 digits.".into();
+                    } else if pin != confirm {
+                        *error = "The two PINs do not match.".into();
+                    } else {
+                        let (place, pin) = (self.place.clone(), Secret::new(pin.as_str()));
+                        open.leave = Some(Leave::Work(
+                            "Setting your PIN",
+                            Box::new(move |open| {
+                                open.pin_on = None;
+                                let done =
+                                    pin::enable(&place.dir, &open.vault, &pin, &*place.store);
+                                Some(done.map_or_else(|e| e.to_string(), |()| "PIN saved".into()))
+                            }),
+                        ));
+                        close = true;
+                    }
+                }
+            }
+            Modal::Profile { name, color } => {
+                widgets::text(ui, "Edit profile", title(22.0), TEXT);
+                let r = Field { label: "Name", ..Default::default() }.show(
+                    ui,
+                    Id::unique("profile-name"),
+                    name,
+                );
+                let enter = widgets::entered(ui, &r);
+                if !enter {
+                    widgets::start_here(ui, &r);
+                }
+                widgets::swatches(ui, color);
+                let (cancel, save) =
+                    button_pair(ui, ("Cancel", Kind::Plain), ("Save", Kind::Primary));
+                close = cancel;
+                if save || enter {
+                    match open.vault.rename(name) {
+                        Ok(()) => {
+                            open.vault.set_color(Color::new(color[0], color[1], color[2]));
+                            self.save(open);
+                            self.refresh_profiles();
+                            close = true;
+                        }
+                        Err(e) => self.say(e.to_string()),
+                    }
+                }
+            }
+            Modal::Delete { typed } => {
+                let name = open.vault.info().name;
+                widgets::text(ui, "Delete this profile?", title(22.0), TEXT);
+                let n = open.vault.entries().len();
+                let about = format!(
+                    "This erases {name} and its {n} {} from this computer. It cannot be undone. \
+                     Type the profile's name to confirm.",
+                    if n == 1 { "entry" } else { "entries" }
+                );
+                widgets::text(ui, about, body(15.0), SOFT);
+                Field {
+                    label: "Profile name",
+                    hint: &name,
+                    show_label: false,
+                    ..Default::default()
+                }
+                .show(ui, Id::unique("delete-name"), typed);
+                let sure = typed.trim() == name;
+                ui.horizontal(|ui| {
+                    let w = (ui.available_width() - 10.0) / 2.0;
+                    close = button(ui, "Keep it", Kind::Plain, Some(w)).clicked();
+                    ui.add_enabled_ui(sure, |ui| {
+                        if button(ui, "Delete for good", Kind::Danger, Some(w)).clicked() {
+                            let id = open.vault.info().id;
+                            match self.place.dir.delete(id, &*self.place.store) {
+                                Ok(()) => self.say(format!("{name} was deleted")),
+                                Err(e) => self.say(e.to_string()),
+                            }
+                            open.leave = Some(Leave::Lock(None));
+                            close = true;
+                        }
+                    });
+                });
+            }
+        });
+        if !close && (kept || !modal.dismissable()) {
+            open.modal = Some(modal);
+        }
+    }
+
+    fn change_password(&self, old: Option<Secret>, new: Secret) -> Leave {
+        let place = self.place.clone();
+        Leave::Work(
+            "Changing your master password",
+            Box::new(move |open| {
+                let id = open.vault.info().id;
+                if let Some(old) = old {
+                    if let Err(e) = place.dir.unlock(id, &old) {
+                        open.modal = Some(Modal::password(false));
+                        if let Some(Modal::Password { error, .. }) = &mut open.modal {
+                            *error = format!("Current password: {e}");
+                        }
+                        return None;
+                    }
+                }
+                match open.vault.change_password(&new) {
+                    Ok(code) => {
+                        open.pin_on = None;
+                        // The old PIN cannot open the new key: clear its leftovers.
+                        let _ = pin::disable(&place.dir, id, &*place.store);
+                        open.modal = code.as_ref().map(show_code);
+                        Some(
+                            "Master password changed. PIN unlock is off until you set it again."
+                                .into(),
+                        )
+                    }
+                    Err(e) => Some(format!("Your password was not changed: {e}")),
+                }
+            }),
+        )
+    }
+
+    /// True when it should close.
+    fn switcher(&mut self, ui: &mut Ui, open: &mut Open) -> bool {
+        widgets::text(ui, "Switch profile", title(24.0), TEXT);
+        let about = "Switching locks this vault. The next one asks for its own PIN or password.";
+        widgets::text(ui, about, body(15.0), SOFT);
+        ui.add_space(4.0);
+        let current = open.vault.info().id;
+        let gap = 14.0;
+        let columns = 4;
+        let w = (ui.available_width() - gap * (columns - 1) as f32) / columns as f32;
+        let count = self.profiles.len() + 1;
+        let rows = count.div_ceil(columns);
+        let size = vec2(ui.available_width(), rows as f32 * (146.0 + gap) - gap);
+        let height = size.y.min(ui.ctx().content_rect().height() - 260.0);
+        let mut close = false;
+        eframe::egui::ScrollArea::vertical().max_height(height).show(ui, |ui| {
+            let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+            for i in 0..count {
+                let at =
+                    vec2((i % columns) as f32 * (w + gap), (i / columns) as f32 * (146.0 + gap));
+                let rect = Rect::from_min_size(area.min + at, vec2(w, 146.0));
+                let profile = self.profiles.get(i);
+                let (name, sub, c) = match profile {
+                    Some(p) => {
+                        let [r, g, b] = p.color.rgb();
+                        let sub = if p.id == current { "Open now" } else { "Locked" };
+                        (p.name.as_str(), sub, Color32::from_rgb(r, g, b))
+                    }
+                    None => ("New profile", "Its own vault", SOFT),
+                };
+                if profile_card(ui, rect, i, name, sub, c, profile.is_none()) {
+                    match profile {
+                        Some(p) if p.id != current => open.leave = Some(Leave::Lock(Some(p.id))),
+                        Some(_) => {}
+                        None => open.leave = Some(Leave::NewProfile),
+                    }
+                    close = true;
+                }
+            }
+        });
+        close
+    }
+}
+
+fn profile_card(
+    ui: &mut Ui,
+    rect: Rect,
+    n: usize,
+    name: &str,
+    sub: &str,
+    c: Color32,
+    new: bool,
+) -> bool {
+    let r = ui.interact(rect, Id::unique(("profile-card", n)), Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}, {sub}")));
+    let h = crate::theme::glide(ui.ctx(), r.id, r.hovered() || r.has_focus(), 0.14);
+    let p = ui.painter();
+    if !new {
+        let glow = eframe::egui::Shadow {
+            offset: [0, 0],
+            blur: 20,
+            spread: 0,
+            color: fade(c, 0.12 + 0.2 * h),
+        };
+        p.add(glow.as_shape(rect, 20));
+    }
+    p.rect_filled(rect, 20.0, mix(Color32::from_rgb(12, 22, 42), c, 0.12 + 0.1 * h));
+    p.rect_stroke(rect, 20.0, Stroke::new(1.0 + h, fade(c, 0.75)), StrokeKind::Inside);
+    let badge = rect.min + vec2(38.0, 38.0);
+    if new {
+        let spot = Rect::from_center_size(badge, vec2(44.0, 44.0));
+        crate::icons::paint(p, crate::icons::Icon::Plus, spot, 26.0, c);
+    } else {
+        widgets::initial(ui, badge, 22.0, name, c);
+    }
+    let at = rect.left_bottom() + vec2(16.0, -34.0);
+    let w = rect.width() - 28.0;
+    widgets::line(ui, at, Align2::LEFT_BOTTOM, w, name, title(17.0), TEXT);
+    widgets::line(ui, at + vec2(0.0, 2.0), Align2::LEFT_TOP, w, sub, body(14.0), SOFT);
+    r.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}

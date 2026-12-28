@@ -1,0 +1,119 @@
+# Security notes
+
+## Protected
+
+- **Someone copies the vault folder.** They must guess the master password, at
+  256 MiB of memory per guess. The PIN file is no help without the device
+  secret, which is in the system keychain.
+- **Someone edits a vault file.** It refuses to open.
+- **Someone guesses the PIN on this device.** After the third miss they wait
+  5 seconds, then 15, 45, 135, and 300 from there on. The tenth miss in a row
+  destroys the device secret, leaving only the master password.
+- **An old password leaks.** It opens old copies of the file, but nothing saved
+  after the password was changed.
+- **A crash or power cut during a save.** The file is the old version or the
+  new one, never a mix.
+
+## Not protected
+
+- **Malware running as you, or someone at your unlocked session.** It can read
+  the app's memory while a vault is open. It can also read the keychain, then
+  guess the PIN without the delays. Turning PIN unlock off removes that second
+  route.
+- **Profile names, colours and dates.** They are visible in a locked file. So
+  is its approximate size.
+- **Rollback.** Someone who can write to the folder can put back an older,
+  genuine copy of a vault. It opens, with older contents.
+- **A forgotten master password with no recovery code.** Nobody can open it.
+
+## Choices that differ from the first spec
+
+- The vault key never comes from the PIN alone. A six-digit PIN has only a
+  million values.
+- XChaCha20-Poly1305 replaces AES-256-GCM or plain ChaCha20-Poly1305. Its longer
+  nonce is safe to choose at random on every save.
+
+## Limits of memory wiping
+
+Keys, passwords and entries are wiped when dropped. Copies made inside
+libraries, by the operating system (swap, hibernation, crash dumps) or by the
+UI are outside this library's control.
+
+Phase 4 checked this by searching the running app's memory on Linux. After locking,
+no copy was found of an entry, its old passwords, the master password or text typed
+in the app, including after revealing and editing an entry. The check used sample
+data and one build, so it is evidence, not proof. It was not repeated on Windows.
+
+## The desktop app
+
+- Copied secrets are wiped after 10, 20 or 60 seconds and when Veyl closes,
+  unless something else was copied since. Windows is asked to keep them out of
+  clipboard history and cloud sync. Another running program can still read the
+  clipboard in the meantime.
+- Auto-lock counts from the last key press, click or mouse move in Veyl, and
+  counts time asleep. An unfinished edit is dropped when it locks.
+- `settings.json` holds preferences only and is not encrypted.
+- Text being typed passes through the UI toolkit, which does not wipe its own
+  copies. Its undo history is dropped on opening and on locking.
+- An entry keeps its last five passwords, encrypted with everything else in the
+  vault. Deleting the entry removes them.
+- **Hide from screen capture** asks Windows to leave Veyl out of screenshots and
+  screen sharing. It is off at first, and does not stop malware or a camera.
+- **Start with Windows** is off at first. It adds one line to your own `Run` key in
+  the registry and starts Veyl minimized, with every vault locked.
+- One copy of the app runs at a time for each data folder. Starting it again
+  brings the first one forward.
+- Locking Windows does not lock Veyl by itself. The auto-lock timer does.
+
+## The browser extension
+
+- **At first it cannot see your browsing.** It has no access to websites. It can
+  touch a page only after you press its button or shortcut there, and only that tab.
+- **Offering to save logins needs more.** If you turn that on, the browser gives it
+  access to all `https` websites. A small script on each page then watches for a
+  password form being sent, and does nothing else. Turning it off gives the access
+  back.
+- **A login waiting for your answer** is held in the browser's memory for at most
+  five minutes. One waiting for you to unlock a profile is held by the app for the
+  same time. Neither is written to disk.
+- **The "never" list** is stored by the browser, unencrypted: only site names.
+- **It adds nothing to pages.** Buttons drawn inside a page can be covered or
+  disguised by that page, so Veyl keeps everything in its own popup.
+- **The app decides what matches.** Before releasing a login it compares the
+  entry's website with the page's address, as reported by the browser. Look-alike
+  names, other sites and unencrypted pages are refused.
+- **It fills one exact document.** If the tab moves on in between, nothing is
+  filled. Hidden fields are skipped, and forms are never submitted.
+- **A saved password enters the browser only when it is filled.** Lists hold names,
+  usernames and websites. Copying is done by the app.
+- **The link is local.** A named pipe (a socket file outside Windows) with a
+  random name, and a token in a file only your account can read. It is off until
+  you turn it on.
+
+What this does not stop: malware running as you could read that token and ask for
+logins while a vault is open. A site that is itself compromised can read what is
+filled into it.
+
+## Tested so far
+
+- Linux, with a real Secret Service keychain.
+- The Windows build under Wine, including its credential store, registry entries
+  and named pipe.
+- The extension in Chromium 159 on Linux, with the Linux app, including saving.
+- 4,000 randomly damaged vault files: each was refused, with no crash.
+- Every control has a name for screen readers and can be reached by keyboard.
+- The installer and uninstaller, under Wine.
+
+## Not yet tested
+
+- This version on a real Windows PC, or in Chrome or Edge themselves. The version
+  before it was tried by hand on one.
+- Anything on macOS.
+- Using it with an actual screen reader.
+- Review by anyone other than its author.
+
+## Known issues in dependencies
+
+- RUSTSEC-2026-0724 (medium), in `zbus`: a malformed message can cut the app off
+  from D-Bus. Linux only, and not part of the Windows build. Waiting on newer
+  releases of the keychain and accessibility libraries.

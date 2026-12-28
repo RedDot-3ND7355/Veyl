@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["veyl-core", "veyl-desktop", "veyl-host"]
+
+
+[workspace.package]
+version = "0.5.0"
+edition = "2021"
+publish = false
+
+# Argon2 is painfully slow without optimisation, so build dependencies
+# optimised even in debug and test builds.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+overflow-checks = true

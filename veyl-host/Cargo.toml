@@ -1,0 +1,23 @@
+[package]
+name = "veyl-host"
+description = "Passes messages between the Veyl browser extension and the Veyl app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+dirs = "6"
+getrandom = "0.3"
+hex = "0.4"
+interprocess = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+veyl-core = { path = "../veyl-core" }
+zeroize = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
+winreg = "0.56"
+
+[dev-dependencies]
+tempfile = "3"

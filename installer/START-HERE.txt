@@ -1,0 +1,41 @@
+Veyl
+
+Please do not store real passwords in it yet. It has not had an independent
+security review.
+
+It is not signed yet, so Windows may warn about an unknown publisher: choose
+More info, then Run anyway.
+
+
+Add it to Chrome or Edge
+
+1. Start Veyl, unlock your vault, and in Settings turn on Browser extension.
+2. Choose Show folder next to it. The folder called "extension" is the one you
+   need.
+3. In Chrome open chrome://extensions, or in Edge edge://extensions.
+4. Turn on Developer mode.
+5. Choose Load unpacked and pick the extension folder.
+6. Pin Veyl to the toolbar from the puzzle-piece menu.
+
+
+Coming from the zip version
+
+Your vaults and settings carry over by themselves. In chrome://extensions,
+remove the old Veyl, then do steps 1 to 6 so that the browser uses the new copy.
+After any later update, press the round arrow on Veyl's card there.
+
+
+Have it ready when you sign in
+
+In Settings, turn on Start with Windows. Veyl then opens minimized and locked.
+
+
+Use it
+
+Alt+Shift+L   fill the login for this page
+Alt+Shift+V   open Veyl's popup
+
+To be asked about new logins, open the popup, turn on "Offer to save new logins"
+and choose Allow. The browser words this as reading data on all websites. It is
+off until you turn it on. Without it you can still save by hand: type the login,
+open the popup and choose "Save the login typed on this page".
