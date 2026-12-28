@@ -6,7 +6,7 @@ use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CursorIcon, Id, Key, Modifiers, Rect, Role, ScrollArea,
     Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
 };
-use veyl_core::{pin, Entry, Health, Secret, Strength, Vault};
+use veyl_core::{hello, pin, Entry, Health, Secret, Strength, Vault};
 
 use crate::{
     app::{Screen, Then, Veyl},
@@ -27,6 +27,7 @@ pub enum View {
     Favorites,
     Attention,
     Tag(String),
+    Trash,
     Settings,
 }
 
@@ -43,6 +44,9 @@ pub struct Open {
     pub pin_on: Option<bool>,
     /// Read again each time Settings opens, as Task Manager can change it.
     pub starts_up: Option<bool>,
+    /// How old the last backups are, in words. Read when Settings opens.
+    pub backups: Option<String>,
+    pub empty_sure: bool,
     focus_search: bool,
 }
 
@@ -52,6 +56,7 @@ type VaultWork = Box<dyn FnOnce(&mut Open) -> Option<String> + Send>;
 pub enum Leave {
     Lock(Option<EntryId>),
     NewProfile,
+    Restore,
     /// Slow work on the vault, with a label to show meanwhile. The text it
     /// returns is shown when the vault is back.
     Work(&'static str, VaultWork),
@@ -70,6 +75,8 @@ impl Open {
             leave: None,
             pin_on: None,
             starts_up: None,
+            backups: None,
+            empty_sure: false,
             focus_search: false,
         }
     }
@@ -78,6 +85,8 @@ impl Open {
     fn go(&mut self, view: View) {
         self.view = view;
         self.starts_up = None;
+        self.backups = None;
+        self.empty_sure = false;
         self.query.clear();
         if !self.panel.has_unsaved() {
             self.panel = Panel::None;
@@ -93,7 +102,7 @@ impl Open {
                 View::Favorites => e.favorite,
                 View::Attention => self.health.needs_attention(e.id()),
                 View::Tag(t) => e.tags.contains(t),
-                View::All | View::Settings => true,
+                View::All | View::Settings | View::Trash => true,
             })
             .collect();
         list.sort_by_cached_key(|e| e.title.to_lowercase());
@@ -180,10 +189,10 @@ impl Veyl {
         self.glass_in(ui, side, 0.0, |app, ui| app.sidebar(ui, &mut open));
         ui.scope_builder(UiBuilder::new().max_rect(main).id_salt("main"), |ui| {
             ui.shrink_clip_rect(main.expand2(vec2(12.0, 4.0)));
-            if open.view == View::Settings {
-                self.settings_view(ui, &mut open);
-            } else {
-                self.entries_view(ui, &mut open);
+            match open.view {
+                View::Settings => self.settings_view(ui, &mut open),
+                View::Trash => self.trash_view(ui, &mut open),
+                _ => self.entries_view(ui, &mut open),
             }
         });
         if t > 0.0 {
@@ -192,6 +201,10 @@ impl Veyl {
                 app.entry_panel(ui, &mut open);
             });
             self.resize_handle(ui, panel);
+        }
+        // Not over something that is being typed.
+        if open.modal.is_none() && !open.panel.has_unsaved() {
+            open.modal = self.asking.take().map(Modal::Browser);
         }
         self.show_modal(ui, &mut open);
 
@@ -208,6 +221,13 @@ impl Veyl {
                 self.lock(None);
                 self.screen = Screen::Blank;
                 Screen::Setup(crate::setup::Setup::new(false))
+            }
+            Some(Leave::Restore) => {
+                let id = open.vault.info().id;
+                drop(open);
+                self.lock(Some(id));
+                self.screen = Screen::Blank;
+                Screen::Restore(self.restore_screen(Some(id)))
             }
             Some(Leave::Work(label, work)) => {
                 self.run(move || -> Then {
@@ -227,7 +247,7 @@ impl Veyl {
     fn shortcuts(&mut self, ui: &Ui, open: &mut Open) {
         let hit = |key| ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
         if hit(Key::F) {
-            if open.view == View::Settings {
+            if matches!(open.view, View::Settings | View::Trash) {
                 open.go(View::All);
             }
             open.focus_search = true;
@@ -322,6 +342,13 @@ impl Veyl {
             }
             if nav(ui, gen, Ok(Icon::Wand), "Generator", None) {
                 self.show_panel(open, Panel::Generator);
+            }
+            let trashed = open.vault.trash().len();
+            if trashed > 0 || open.view == View::Trash {
+                let on = open.view == View::Trash && !gen;
+                if nav(ui, on, Ok(Icon::Trash), "Trash", Some(trashed)) {
+                    open.go(View::Trash);
+                }
             }
             let on = open.view == View::Settings && !gen;
             if nav(ui, on, Ok(Icon::Sliders), "Settings", None) {
@@ -584,6 +611,11 @@ impl Veyl {
                 },
             );
             if cfg!(windows) {
+                let with = &mut self.settings.lock_with_system;
+                let about = "Lock at once when the screen locks or the computer sleeps.";
+                setting(ui, width, "Lock with Windows", about, |ui| {
+                    changed |= segments(ui, with, &[(true, "On"), (false, "Off")]);
+                });
                 let about = "Veyl opens minimized and locked when you sign in.";
                 setting(ui, width, "Start with Windows", about, |ui| {
                     let on = open.starts_up.get_or_insert_with(startup::is_on);
@@ -641,6 +673,63 @@ impl Veyl {
                     }
                 }
             });
+            if crate::hello::available() && self.home.is_none() {
+                let about = "Unlock with your face, fingerprint or Windows PIN. Safer than the \
+                             PIN above, because Windows itself checks that it is you.";
+                setting(ui, width, "Windows Hello", about, |ui| {
+                    if hello::is_on(&self.place.dir, info.id) {
+                        if button(ui, "Turn off", Kind::Plain, None).clicked() {
+                            match hello::disable(&self.place.dir, info.id, &crate::hello::Hello) {
+                                Ok(()) => self.say("Windows Hello is off"),
+                                Err(e) => self.say(e.to_string()),
+                            }
+                        }
+                    } else if button(ui, "Turn on", Kind::Plain, None).clicked() {
+                        let dir = self.place.dir.clone();
+                        open.leave = Some(Leave::Work(
+                            "Waiting for Windows Hello",
+                            Box::new(move |open| {
+                                let on = hello::enable(&dir, &open.vault, &crate::hello::Hello);
+                                Some(match on {
+                                    Ok(()) => "Windows Hello can now unlock this vault".into(),
+                                    Err(_) => "Windows Hello was not turned on".into(),
+                                })
+                            }),
+                        ));
+                    }
+                });
+            }
+            if self.home.is_none() {
+                let last = open
+                    .backups
+                    .get_or_insert_with(|| {
+                        let newest = |f: &std::path::PathBuf| {
+                            let all = self.place.dir.backups(info.id, f);
+                            all.first().map_or("none yet".into(), |b| ago(b.made_at))
+                        };
+                        let folders = self.backup_folders();
+                        let here = format!("Last one: {}.", newest(&folders[0]));
+                        match folders.get(1) {
+                            Some(f) if !f.is_dir() => {
+                                format!("{here} {} cannot be reached now.", f.display())
+                            }
+                            Some(f) => format!("{here} In {}: {}.", f.display(), newest(f)),
+                            None => format!("{here} Add a second folder, in case this PC breaks."),
+                        }
+                    })
+                    .clone();
+                let about = format!("A copy each day, encrypted like the vault. {last}");
+                setting(ui, width, "Backups", &about, |ui| {
+                    if button(ui, "Restore", Kind::Plain, None).clicked() {
+                        open.leave = Some(Leave::Restore);
+                    }
+                    if button(ui, "Second folder", Kind::Plain, None).clicked() {
+                        let now = self.settings.backup_folder.as_ref();
+                        let path = now.map(|p| p.display().to_string()).unwrap_or_default();
+                        open.modal = Some(Modal::Folder { path, error: String::new() });
+                    }
+                });
+            }
             let mut browser = self.bridge.is_some();
             let about = "Fill and save logins in Chrome and Edge while a vault is open.";
             setting(ui, width, "Browser extension", about, |ui| {
@@ -653,11 +742,21 @@ impl Veyl {
                         }
                     }
                 }
+                if !open.vault.browsers().is_empty() || !self.refused.is_empty() {
+                    // Each browser then has to ask again.
+                    if button(ui, "Forget browsers", Kind::Plain, None).clicked() {
+                        open.vault.forget_browsers();
+                        self.refused.clear();
+                        if self.save(open) {
+                            self.say("Browsers have to ask again");
+                        }
+                    }
+                }
                 if segments(ui, &mut browser, &[(true, "On"), (false, "Off")]) {
                     self.set_browser(browser);
                 }
             });
-            let about = "Changing it turns off the PIN and replaces the recovery code.";
+            let about = "Changing it turns off quick unlock and replaces the recovery code.";
             setting(ui, width, "Master password", about, |ui| {
                 if button(ui, "Change password", Kind::Plain, None).clicked() {
                     open.modal = Some(Modal::password(false));

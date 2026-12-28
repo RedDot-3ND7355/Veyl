@@ -436,3 +436,161 @@ fn random_damage_never_panics() {
         f.dir.list().unwrap();
     }
 }
+
+#[test]
+fn deleted_entries_wait_in_the_trash() {
+    let (_tmp, dir) = folder_only();
+    let mut vault = dir.create("Personal", CYAN, &master()).unwrap();
+    let id = vault.add(Entry::new("Fernmail")).unwrap();
+    let other = vault.add(Entry::new("Harborline")).unwrap();
+    vault.remove(id).unwrap();
+    vault.save().unwrap();
+    let profile = vault.info().id;
+    drop(vault);
+
+    let mut vault = dir.unlock(profile, &master()).unwrap();
+    assert_eq!(vault.entries().len(), 1);
+    assert_eq!(vault.trash()[0].entry.title, "Fernmail");
+    vault.restore_entry(id).unwrap();
+    assert!(vault.get(id).is_some() && vault.trash().is_empty());
+    assert!(matches!(vault.restore_entry(id), Err(Error::EntryNotFound)));
+
+    vault.remove(other).unwrap();
+    vault.empty_trash();
+    vault.save().unwrap();
+    drop(vault);
+    let vault = dir.unlock(profile, &master()).unwrap();
+    assert!(vault.trash().is_empty() && vault.get(other).is_none());
+}
+
+#[test]
+fn a_backup_brings_back_what_was_lost() {
+    let (tmp, dir) = folder_only();
+    let usb = tmp.path().join("usb");
+    let mut vault = dir.create("Personal", CYAN, &master()).unwrap();
+    let id = vault.info().id;
+    vault.add(Entry::new("Fernmail")).unwrap();
+    vault.save().unwrap();
+    for folder in [&dir.backup_folder(), &usb] {
+        dir.back_up_if_due(id, folder).unwrap();
+        dir.back_up_if_due(id, folder).unwrap();
+        assert_eq!(dir.backups(id, folder).len(), 1, "one a day");
+    }
+    // Backups are not mistaken for profiles.
+    assert_eq!(dir.list().unwrap().profiles.len(), 1);
+    assert!(dir.list().unwrap().damaged.is_empty());
+
+    // Everything goes, then the computer.
+    let e = vault.entries()[0].id();
+    vault.remove(e).unwrap();
+    vault.empty_trash();
+    vault.save().unwrap();
+    drop(vault);
+    let copy = dir.backups(id, &usb)[0].path.clone();
+    assert!(matches!(dir.restore(&copy, &Secret::new("not the one")), Err(Error::WrongPassword)));
+    assert!(dir.unlock(id, &master()).unwrap().entries().is_empty(), "untouched after a miss");
+
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let back = dir.restore(&copy, &master()).unwrap();
+    assert_eq!(back.entries()[0].title, "Fernmail");
+    assert_eq!(dir.backups(id, &dir.backup_folder()).len(), 2, "what it replaced was kept");
+    drop(back);
+
+    let store = MemoryStore::default();
+    dir.delete(id, &store).unwrap();
+    assert!(dir.backups(id, &dir.backup_folder()).is_empty());
+    let mut back = dir.restore(&copy, &master()).unwrap();
+    assert_eq!(back.info().name, "Personal");
+    back.add(Entry::new("New")).unwrap();
+    back.save().unwrap();
+}
+
+#[test]
+fn a_damaged_vault_is_never_backed_up() {
+    let (_tmp, dir) = folder_only();
+    let id = dir.create("Personal", CYAN, &master()).unwrap().info().id;
+    dir.back_up(id, &dir.backup_folder()).unwrap();
+    let good = std::fs::read(&dir.backups(id, &dir.backup_folder())[0].path).unwrap();
+    let file = dir.list().unwrap().profiles[0].id;
+    let path = dir.backup_folder().parent().unwrap().join(format!("{file}.veyl"));
+    std::fs::write(&path, b"gone").unwrap();
+    assert!(dir.back_up(id, &dir.backup_folder()).is_err());
+    let left = dir.backups(id, &dir.backup_folder());
+    assert_eq!(std::fs::read(&left[0].path).unwrap(), good);
+}
+
+#[test]
+fn allowed_browsers_live_inside_the_vault() {
+    let (_tmp, dir) = folder_only();
+    let mut vault = dir.create("Personal", CYAN, &master()).unwrap();
+    vault.allow_browser("/opt/browser");
+    vault.allow_browser("/opt/browser");
+    vault.save().unwrap();
+    let id = vault.info().id;
+    drop(vault);
+    let mut vault = dir.unlock(id, &master()).unwrap();
+    assert_eq!(vault.browsers(), ["/opt/browser"]);
+    vault.forget_browsers();
+    assert!(vault.browsers().is_empty() && vault.is_dirty());
+}
+
+mod hello {
+    use super::*;
+    use std::{collections::HashMap, sync::Mutex};
+    use veyl_core::hello::{self, Signer};
+    use zeroize::Zeroizing;
+
+    /// Like the real one: the same key and challenge give the same answer.
+    #[derive(Default)]
+    struct Fake(Mutex<(HashMap<String, u8>, bool)>);
+
+    impl Signer for Fake {
+        fn create(&self, name: &str) -> veyl_core::Result<()> {
+            let mut me = self.0.lock().unwrap();
+            let fresh = me.0.len() as u8 + 1;
+            me.0.entry(name.into()).and_modify(|k| *k = k.wrapping_add(7)).or_insert(fresh);
+            Ok(())
+        }
+        fn sign(&self, name: &str, challenge: &[u8]) -> veyl_core::Result<Zeroizing<Vec<u8>>> {
+            let me = self.0.lock().unwrap();
+            let key = me.0.get(name).filter(|_| !me.1).ok_or(Error::HelloFailed)?;
+            Ok(Zeroizing::new(challenge.iter().map(|b| b ^ key).collect()))
+        }
+        fn delete(&self, name: &str) -> veyl_core::Result<()> {
+            self.0.lock().unwrap().0.remove(name);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn opens_only_with_the_right_key() {
+        let (_tmp, dir) = folder_only();
+        let signer = Fake::default();
+        let mut vault = dir.create("Personal", CYAN, &master()).unwrap();
+        let id = vault.info().id;
+        assert!(!hello::is_on(&dir, id));
+        hello::enable(&dir, &vault, &signer).unwrap();
+        assert!(hello::is_on(&dir, id));
+        assert_eq!(hello::unlock(&dir, id, &signer).unwrap().info().id, id);
+
+        signer.0.lock().unwrap().1 = true;
+        assert!(matches!(hello::unlock(&dir, id, &signer), Err(Error::HelloFailed)), "refused");
+        signer.0.lock().unwrap().1 = false;
+        signer.create(&format!("Veyl {id}")).unwrap();
+        assert!(matches!(hello::unlock(&dir, id, &signer), Err(Error::HelloFailed)), "other key");
+
+        hello::enable(&dir, &vault, &signer).unwrap();
+        let _ = vault.change_password(&Secret::new("a different password")).unwrap();
+        assert!(!hello::is_on(&dir, id), "a new master password turns it off");
+        assert!(hello::unlock(&dir, id, &signer).is_err());
+
+        hello::enable(&dir, &vault, &signer).unwrap();
+        hello::disable(&dir, id, &signer).unwrap();
+        assert!(!hello::is_on(&dir, id));
+    }
+}
+
+fn folder_only() -> (tempfile::TempDir, VaultDir) {
+    let f = Fixture::new();
+    (f.tmp, f.dir)
+}

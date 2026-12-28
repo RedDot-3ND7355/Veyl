@@ -46,6 +46,11 @@ pub enum Error {
     /// The master password still works.
     #[error("PIN unlock is not available, use the master password")]
     PinUnavailable,
+    /// Windows Hello said no, or its answer no longer opens the vault.
+    #[error("Windows Hello did not unlock it, use the master password")]
+    HelloFailed,
+    #[error("this backup belongs to another profile")]
+    WrongBackup,
     #[error("the system keychain failed: {0}")]
     Keychain(String),
 

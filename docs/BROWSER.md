@@ -18,6 +18,10 @@ once from the new place and load the extension again.
 
 ## Use it
 
+The first time, Veyl asks whether this browser may use the vault. Open the app and
+choose **Allow**. Each vault asks once for each browser. **Forget browsers** in Settings
+undoes it.
+
 Entries need a website, such as `fernmail.example`, to be offered on a page.
 
 | To do this | Do that |

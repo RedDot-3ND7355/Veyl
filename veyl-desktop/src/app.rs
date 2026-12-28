@@ -4,7 +4,7 @@ use std::{
     fs::{File, TryLockError},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, TryRecvError},
         Arc,
     },
@@ -21,6 +21,7 @@ use crate::{
     browser::{Bridge, NewLogin},
     clipboard::Clipboard,
     lock::Lock,
+    restore::Restore,
     settings::{Motion, Settings},
     setup::Setup,
     theme::{self, *},
@@ -36,6 +37,7 @@ pub enum Screen {
     Blank,
     Setup(Setup),
     Lock(Lock),
+    Restore(Restore),
     /// Deriving a key, with nothing useful to show meanwhile.
     Working(&'static str),
     Open(Box<Open>),
@@ -69,6 +71,12 @@ pub struct Veyl {
     /// When to lock, in Unix seconds; `u64::MAX` for never. Watched by a
     /// thread, because a hidden window gets no frames of its own.
     lock_at: Arc<AtomicU64>,
+    /// Set when Windows locks or sleeps.
+    lock_now: Arc<AtomicBool>,
+    /// A browser that wants to be let in, by its program.
+    pub asking: Option<String>,
+    /// Browsers that were told no. Until Veyl closes.
+    pub refused: Vec<String>,
 }
 
 struct Toast {
@@ -122,6 +130,20 @@ impl Veyl {
             }
         });
 
+        let lock_now = Arc::new(AtomicBool::new(false));
+        let (flag, wake) = (lock_now.clone(), ctx.clone());
+        veyl_guard::watch(move || {
+            flag.store(true, Ordering::Relaxed);
+            wake.request_repaint();
+            // Sleep waits for this, so stay until the vault is wiped.
+            for _ in 0..30 {
+                if !flag.load(Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+
         let dir = VaultDir::open(&root)?;
         let settings = Settings::load(&root);
         let mut app = Self {
@@ -140,6 +162,9 @@ impl Veyl {
             toast: None,
             last_active: SystemTime::now(),
             lock_at,
+            lock_now,
+            asking: None,
+            refused: Vec::new(),
         };
         app.apply_settings();
         app.go_to_start(None);
@@ -209,7 +234,35 @@ impl Veyl {
         self.refresh_profiles();
         self.forget_typing();
         self.save_waiting_login(&mut open);
+        self.asking = None;
+        self.back_up(open.vault.info().id);
         self.screen = Screen::Open(Box::new(open));
+    }
+
+    /// What the watcher does when Windows locks.
+    #[cfg(test)]
+    pub fn system_locked(&self) {
+        self.lock_now.store(true, Ordering::Relaxed);
+    }
+
+    /// Where backups go: always beside the vaults, and to the second folder.
+    pub fn backup_folders(&self) -> Vec<PathBuf> {
+        let second = self.settings.backup_folder.clone();
+        [Some(self.place.dir.backup_folder()), second].into_iter().flatten().collect()
+    }
+
+    /// Makes today's backups, in the background: the second folder may be on a
+    /// slow or missing drive. Settings shows how old the last ones are.
+    fn back_up(&self, id: veyl_core::Id) {
+        if self.home.is_some() {
+            return;
+        }
+        let (dir, folders) = (self.place.dir.clone(), self.backup_folders());
+        std::thread::spawn(move || {
+            for folder in folders {
+                let _ = dir.back_up_if_due(id, &folder);
+            }
+        });
     }
 
     /// Puts the settings that change the window itself into effect.
@@ -310,6 +363,14 @@ impl eframe::App for Veyl {
                 }
             }
         }
+        // While a vault is still being opened, wait: it is locked right after.
+        if !self.busy() && self.lock_now.swap(false, Ordering::Relaxed) {
+            let open = matches!(self.screen, Screen::Open(_));
+            if open && self.settings.lock_with_system {
+                self.lock(None);
+                self.say("Locked along with Windows");
+            }
+        }
         // Wall-clock time, so that hours asleep count as idle.
         let limit = Duration::from_secs(u64::from(self.settings.lock_minutes) * 60);
         let idle = self.last_active.elapsed().unwrap_or(limit);
@@ -344,6 +405,7 @@ impl eframe::App for Veyl {
         let next = match std::mem::replace(&mut self.screen, Screen::Blank) {
             Screen::Setup(s) => self.show_setup(ui, s),
             Screen::Lock(l) => self.show_lock(ui, l),
+            Screen::Restore(r) => self.show_restore(ui, r),
             Screen::Open(o) => self.show_open(ui, o),
             Screen::Working(what) => {
                 widgets::centered(ui, "working", |ui| {

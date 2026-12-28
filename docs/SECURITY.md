@@ -17,14 +17,16 @@
 ## Not protected
 
 - **Malware running as you, or someone at your unlocked session.** It can read
-  the app's memory while a vault is open. It can also read the keychain, then
-  guess the PIN without the delays. Turning PIN unlock off removes that second
-  route.
+  the app's memory while a vault is open: the measures below make that harder, not
+  impossible. It can also read the keychain, then guess the PIN without the delays.
+  Using Windows Hello instead of the PIN removes that second route.
 - **Profile names, colours and dates.** They are visible in a locked file. So
   is its approximate size.
 - **Rollback.** Someone who can write to the folder can put back an older,
   genuine copy of a vault. It opens, with older contents.
 - **A forgotten master password with no recovery code.** Nobody can open it.
+- **Hibernation.** Windows writes all memory to disk then, locked memory included.
+  Veyl locks first, which wipes the vault.
 
 ## Choices that differ from the first spec
 
@@ -33,11 +35,39 @@
 - XChaCha20-Poly1305 replaces AES-256-GCM or plain ChaCha20-Poly1305. Its longer
   nonce is safe to choose at random on every save.
 
+## Backups and the trash
+
+- A copy of each vault file is made at most once a day, when the vault is opened:
+  the ten newest are kept, then one a month for a year. They are as encrypted as the
+  vault, and stay in the `backups` folder beside it. A second folder is optional.
+- **A backup opens with the password it had then.** So changing the master password
+  deletes all backups that Veyl can reach and makes a new one. Copies on a drive that
+  is not plugged in keep the old password.
+- Deleted entries stay in the trash, inside the vault, for 30 days. They stay in older
+  backups for longer.
+- Deleting a profile deletes its backups too, where they can be reached.
+
+## Windows Hello
+
+Hello holds a private key, in the security chip if the computer has one, and signs
+only after Windows has checked your face, fingerprint or PIN. The signature of a fixed
+random challenge, stretched with Argon2id, wraps the vault key. No other program can
+make that signature without Windows showing its prompt. If one shows up that you did
+not ask for, refuse it.
+
 ## Limits of memory wiping
 
-Keys, passwords and entries are wiped when dropped. Copies made inside
-libraries, by the operating system (swap, hibernation, crash dumps) or by the
-UI are outside this library's control.
+Keys, passwords and notes are kept in memory that is locked, so that it is not written
+to the swap file, and are wiped when dropped. If the system refuses to lock memory,
+Veyl carries on without. Titles, usernames and websites are in ordinary memory.
+
+All memory is wiped when it is given back, including what libraries and the UI used.
+On Windows, Veyl also:
+
+- refuses other programs that run as you when they ask to read or change its memory.
+  Administrators can still do it.
+- makes no crash reports, which would hold memory.
+- does not load libraries from other computers or from the current folder.
 
 Phase 4 checked this by searching the running app's memory on Linux. After locking,
 no copy was found of an entry, its old passwords, the master password or text typed
@@ -53,8 +83,8 @@ data and one build, so it is evidence, not proof. It was not repeated on Windows
 - Auto-lock counts from the last key press, click or mouse move in Veyl, and
   counts time asleep. An unfinished edit is dropped when it locks.
 - `settings.json` holds preferences only and is not encrypted.
-- Text being typed passes through the UI toolkit, which does not wipe its own
-  copies. Its undo history is dropped on opening and on locking.
+- Text being typed passes through the UI toolkit in ordinary memory. Its undo history
+  is dropped on opening and on locking.
 - An entry keeps its last five passwords, encrypted with everything else in the
   vault. Deleting the entry removes them.
 - **Hide from screen capture** asks Windows to leave Veyl out of screenshots and
@@ -63,7 +93,8 @@ data and one build, so it is evidence, not proof. It was not repeated on Windows
   the registry and starts Veyl minimized, with every vault locked.
 - One copy of the app runs at a time for each data folder. Starting it again
   brings the first one forward.
-- Locking Windows does not lock Veyl by itself. The auto-lock timer does.
+- Veyl locks when Windows locks, sleeps, signs out or switches user, unless you turn
+  that off. An unfinished edit is dropped then, as with the timer.
 
 ## The browser extension
 
@@ -88,6 +119,10 @@ data and one build, so it is evidence, not proof. It was not repeated on Windows
 - **The app decides what matches.** Before releasing a login it compares the
   entry's website with the page's address, as reported by the browser. Look-alike
   names, other sites and unencrypted pages are refused.
+- **Browsers have to be let in.** The app checks that the caller is its own helper,
+  finds the program that started it, and asks you before that program can use an open
+  vault. Your answer is kept inside the vault, where nothing else can add itself. While
+  Veyl is locked, only profile names can be asked for.
 - **It fills one exact document.** If the tab moves on in between, nothing is
   filled. Hidden fields are skipped, and forms are never submitted.
 - **A saved password enters the browser only when it is filled.** Lists hold names,
@@ -96,8 +131,8 @@ data and one build, so it is evidence, not proof. It was not repeated on Windows
   random name, and a token in a file only your account can read. It is off until
   you turn it on.
 
-What this does not stop: malware running as you could read that token and ask for
-logins while a vault is open. A site that is itself compromised can read what is
+What this does not stop: malware running as you could take over a browser that you
+have let in. A site that is itself compromised can read what is
 filled into it.
 
 ## Tested so far
@@ -111,12 +146,15 @@ filled into it.
 - 4,000 randomly damaged vault files: each was refused, with no crash.
 - Every control has a name for screen readers and can be reached by keyboard.
 - The installer and uninstaller, under Wine.
+- On GitHub, at each change: all tests on real Windows and on Linux, known holes in
+  libraries, and random damaged vaults, websites and messages.
 
 ## Not yet tested
 
 - This version on a real Windows PC, or in Chrome or Edge themselves. The version
   before it was tried by hand on one.
 - Anything on macOS.
+- Windows Hello, which no test machine has. Its logic is tested with a stand-in.
 - Using it with an actual screen reader.
 - Review by anyone other than its author.
 

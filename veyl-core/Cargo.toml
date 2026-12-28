@@ -10,6 +10,8 @@ default = ["os-keychain"]
 # Stores the PIN device secret in Windows Credential Manager, macOS Keychain
 # or the Linux Secret Service.
 os-keychain = ["dep:keyring"]
+# Opens the file reader to the fuzzer in /fuzz. Not for use otherwise.
+fuzzing = []
 
 [dependencies]
 argon2 = { version = "0.5", features = ["zeroize"] }
@@ -23,6 +25,7 @@ tempfile = "3"
 thiserror = "2"
 unicode-normalization = "0.1"
 url = "2"
+veyl-guard = { path = "../veyl-guard" }
 zxcvbn = "3"
 zeroize = { version = "1", features = ["derive", "serde"] }
 

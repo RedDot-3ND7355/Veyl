@@ -2,12 +2,16 @@ use std::{fmt, path::PathBuf};
 
 use crate::{
     crypto::{self, KdfParams, SecretKey, WrappedKey},
-    format::{self, Header, VaultFile},
+    entry::Deleted,
+    format::{self, Body, Header, VaultFile},
     profile::check_name,
     unix_now, Color, Entry, Error, Id, ProfileInfo, RecoveryCode, Result, Secret,
 };
 
 pub const MIN_PASSWORD_CHARS: usize = 10;
+
+/// Deleted entries are kept this long.
+pub const TRASH_DAYS: u64 = 30;
 
 const PASSWORD_CONTEXT: &[u8] = b"veyl v1 password";
 const RECOVERY_CONTEXT: &[u8] = b"veyl v1 recovery";
@@ -19,7 +23,7 @@ pub struct Vault {
     header: Header,
     key: SecretKey,
     kdf: KdfParams,
-    entries: Vec<Entry>,
+    body: Body,
     dirty: bool,
 }
 
@@ -46,7 +50,7 @@ impl Vault {
             password: wrap_password(&key, password, kdf, id, key_id)?,
             recovery: None,
         };
-        let vault = Self { path, header, key, kdf, entries: Vec::new(), dirty: false };
+        let vault = Self { path, header, key, kdf, body: Body::default(), dirty: false };
         vault.write(&vault.header, &vault.key)?;
         Ok(vault)
     }
@@ -80,8 +84,13 @@ impl Vault {
         key: SecretKey,
         kdf: KdfParams,
     ) -> Result<Self> {
-        let entries = file.decrypt(&key)?;
-        Ok(Self { path, header: file.header, key, kdf, entries, dirty: false })
+        let mut body = file.decrypt(&key)?;
+        let kept = body.trash.len();
+        let now = unix_now();
+        body.trash.retain(|d| now.saturating_sub(d.deleted_at) < TRASH_DAYS * 24 * 60 * 60);
+        // Written along with the next change.
+        let dirty = body.trash.len() != kept;
+        Ok(Self { path, header: file.header, key, kdf, body, dirty })
     }
 
     pub fn info(&self) -> ProfileInfo {
@@ -89,17 +98,17 @@ impl Vault {
     }
 
     pub fn entries(&self) -> &[Entry] {
-        &self.entries
+        &self.body.entries
     }
 
     pub fn get(&self, id: Id) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.id == id)
+        self.body.entries.iter().find(|e| e.id == id)
     }
 
     /// Entries whose name, username, site or tags contain `query`.
     pub fn search<'a>(&'a self, query: &str) -> impl Iterator<Item = &'a Entry> {
         let query = query.trim().to_lowercase();
-        self.entries.iter().filter(move |e| e.matches(&query))
+        self.body.entries.iter().filter(move |e| e.matches(&query))
     }
 
     pub fn add(&mut self, entry: Entry) -> Result<Id> {
@@ -109,7 +118,7 @@ impl Vault {
         let id = entry.id;
         // Growing a Vec moves entries and leaves the old block unwiped, but
         // that block holds only pointers and ids: the text lives elsewhere.
-        self.entries.push(entry);
+        self.body.entries.push(entry);
         self.dirty = true;
         Ok(id)
     }
@@ -134,14 +143,55 @@ impl Vault {
         Ok(())
     }
 
-    pub fn remove(&mut self, id: Id) -> Result<Entry> {
-        let at = self.entries.iter().position(|e| e.id == id).ok_or(Error::EntryNotFound)?;
+    /// Moves an entry to the trash, where it stays for [`TRASH_DAYS`].
+    pub fn remove(&mut self, id: Id) -> Result<()> {
+        let at = self.body.entries.iter().position(|e| e.id == id).ok_or(Error::EntryNotFound)?;
+        let entry = self.body.entries.remove(at);
+        self.body.trash.insert(0, Deleted { entry, deleted_at: unix_now() });
         self.dirty = true;
-        Ok(self.entries.remove(at))
+        Ok(())
+    }
+
+    /// Deleted entries, latest first.
+    pub fn trash(&self) -> &[Deleted] {
+        &self.body.trash
+    }
+
+    /// Takes an entry out of the trash.
+    pub fn restore_entry(&mut self, id: Id) -> Result<()> {
+        let at =
+            self.body.trash.iter().position(|d| d.entry.id == id).ok_or(Error::EntryNotFound)?;
+        let entry = self.body.trash.remove(at).entry;
+        self.body.entries.push(entry);
+        self.dirty = true;
+        Ok(())
+    }
+
+    pub fn empty_trash(&mut self) {
+        self.dirty |= !self.body.trash.is_empty();
+        self.body.trash.clear();
+    }
+
+    /// Programs that this vault's owner has let in: see [`Vault::allow_browser`].
+    pub fn browsers(&self) -> &[String] {
+        &self.body.browsers
+    }
+
+    /// Lets a program ask for logins while this vault is open.
+    pub fn allow_browser(&mut self, program: &str) {
+        if !self.body.browsers.iter().any(|b| b == program) {
+            self.body.browsers.push(program.to_owned());
+            self.dirty = true;
+        }
+    }
+
+    pub fn forget_browsers(&mut self) {
+        self.dirty |= !self.body.browsers.is_empty();
+        self.body.browsers.clear();
     }
 
     fn entry_mut(&mut self, id: Id) -> Result<&mut Entry> {
-        self.entries.iter_mut().find(|e| e.id == id).ok_or(Error::EntryNotFound)
+        self.body.entries.iter_mut().find(|e| e.id == id).ok_or(Error::EntryNotFound)
     }
 
     pub fn rename(&mut self, name: &str) -> Result<()> {
@@ -256,7 +306,7 @@ impl Vault {
     }
 
     fn write(&self, header: &Header, key: &SecretKey) -> Result<()> {
-        format::write_atomic(&self.path, &format::encode(header, &self.entries, key)?)
+        format::write_atomic(&self.path, &format::encode(header, &self.body, key)?)
     }
 
     pub(crate) fn header(&self) -> &Header {

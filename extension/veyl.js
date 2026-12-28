@@ -68,6 +68,8 @@ export function explain(reply) {
   switch (reply.type) {
     case "locked":
       return "Veyl is locked";
+    case "approve":
+      return "One more step";
     case "not_running":
       return "Veyl is not running";
     case "not_connected":

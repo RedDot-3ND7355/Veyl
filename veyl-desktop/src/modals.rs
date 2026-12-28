@@ -3,7 +3,7 @@
 use eframe::egui::{
     vec2, Align2, Color32, CursorIcon, Id, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
 };
-use veyl_core::{pin, Color, Secret};
+use veyl_core::{hello, pin, Color, Secret};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -41,6 +41,13 @@ pub enum Modal {
     },
     Delete {
         typed: String,
+    },
+    /// A browser, by its program, that wants to be let in.
+    Browser(String),
+    /// The second place for backups.
+    Folder {
+        path: String,
+        error: String,
     },
 }
 
@@ -215,12 +222,93 @@ impl Veyl {
                     }
                 }
             }
+            Modal::Browser(program) => {
+                let (name, known) = crate::browser::browser_name(program);
+                widgets::text(ui, format!("Let {name} use this vault?"), title(22.0), TEXT);
+                let about = if known {
+                    "The Veyl extension in it can then ask for the logins of the site you are \
+                     on, while this vault is open. Make sure that it is your own browser:"
+                } else {
+                    "Veyl does not know this as a browser. Unless you are sure that it is one, \
+                     and yours, something may be trying to get at your logins:"
+                };
+                let ink = if known { SOFT } else { WARN };
+                widgets::text(ui, about, body(15.0), ink);
+                widgets::text(ui, program.as_str(), mono(13.5), TEXT);
+                let (first, second) =
+                    if known { (Kind::Plain, Kind::Primary) } else { (Kind::Primary, Kind::Plain) };
+                let (no, yes) = button_pair(ui, ("Don't allow", first), ("Allow", second));
+                if yes {
+                    open.vault.allow_browser(program);
+                    self.refused.retain(|r| r != program);
+                    if self.save(open) {
+                        self.say(format!("{name} is connected"));
+                    }
+                } else if no {
+                    self.refused.push(std::mem::take(program));
+                }
+                close = yes || no;
+            }
+            Modal::Folder { path, error } => {
+                widgets::text(ui, "A second place for backups", title(22.0), TEXT);
+                let about = "A USB drive, or a folder that syncs such as OneDrive. Then a broken \
+                             computer does not take your vault with it. The copies are encrypted, \
+                             and need your master password.";
+                widgets::text(ui, about, body(15.0), SOFT);
+                let hint = if cfg!(windows) { "E:\\Veyl backups" } else { "/media/usb/veyl" };
+                let field = Field { label: "Folder", hint, ..Default::default() }.show(
+                    ui,
+                    Id::unique("backup-folder"),
+                    path,
+                );
+                let enter = widgets::entered(ui, &field);
+                if !enter {
+                    widgets::start_here(ui, &field);
+                }
+                #[cfg(windows)]
+                if button(ui, "Browse", Kind::Plain, None).clicked() {
+                    if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                        *path = folder.display().to_string();
+                    }
+                }
+                if !error.is_empty() {
+                    widgets::text(ui, error.as_str(), body(15.0), WARN);
+                }
+                let (cancel, save) =
+                    button_pair(ui, ("Cancel", Kind::Plain), ("Save", Kind::Primary));
+                close = cancel;
+                if save || enter {
+                    let typed = path.trim().trim_matches('"');
+                    let folder = std::path::PathBuf::from(typed);
+                    if typed.is_empty() {
+                        self.settings.backup_folder = None;
+                        self.say("Backups stay on this computer only");
+                        close = true;
+                    } else if folder.is_relative() {
+                        *error = "Give the full path, starting with the drive.".into();
+                    } else {
+                        // The first copy proves that the folder works.
+                        match self.place.dir.back_up(open.vault.info().id, &folder) {
+                            Ok(()) => {
+                                self.settings.backup_folder = Some(folder);
+                                self.say("The first backup is there");
+                                close = true;
+                            }
+                            Err(e) => *error = format!("That folder does not work: {e}"),
+                        }
+                    }
+                    if close {
+                        open.backups = None;
+                        self.save_settings();
+                    }
+                }
+            }
             Modal::Delete { typed } => {
                 let name = open.vault.info().name;
                 widgets::text(ui, "Delete this profile?", title(22.0), TEXT);
                 let n = open.vault.entries().len();
                 let about = format!(
-                    "This erases {name} and its {n} {} from this computer. It cannot be undone. \
+                    "This erases {name}, its {n} {} and its backups. It cannot be undone. \
                      Type the profile's name to confirm.",
                     if n == 1 { "entry" } else { "entries" }
                 );
@@ -239,6 +327,10 @@ impl Veyl {
                     ui.add_enabled_ui(sure, |ui| {
                         if button(ui, "Delete for good", Kind::Danger, Some(w)).clicked() {
                             let id = open.vault.info().id;
+                            let _ = hello::disable(&self.place.dir, id, &crate::hello::Hello);
+                            for folder in self.backup_folders() {
+                                let _ = self.place.dir.remove_backups(id, &folder);
+                            }
                             match self.place.dir.delete(id, &*self.place.store) {
                                 Ok(()) => self.say(format!("{name} was deleted")),
                                 Err(e) => self.say(e.to_string()),
@@ -257,6 +349,7 @@ impl Veyl {
 
     fn change_password(&self, old: Option<Secret>, new: Secret) -> Leave {
         let place = self.place.clone();
+        let folders = if self.home.is_none() { self.backup_folders() } else { Vec::new() };
         Leave::Work(
             "Changing your master password",
             Box::new(move |open| {
@@ -275,11 +368,15 @@ impl Veyl {
                         open.pin_on = None;
                         // The old PIN cannot open the new key: clear its leftovers.
                         let _ = pin::disable(&place.dir, id, &*place.store);
+                        let _ = hello::disable(&place.dir, id, &crate::hello::Hello);
+                        // Backups made until now open with the old password.
+                        for folder in folders {
+                            if place.dir.remove_backups(id, &folder).is_ok() {
+                                let _ = place.dir.back_up(id, &folder);
+                            }
+                        }
                         open.modal = code.as_ref().map(show_code);
-                        Some(
-                            "Master password changed. PIN unlock is off until you set it again."
-                                .into(),
-                        )
+                        Some("Master password changed. Set your PIN or Windows Hello again.".into())
                     }
                     Err(e) => Some(format!("Your password was not changed: {e}")),
                 }

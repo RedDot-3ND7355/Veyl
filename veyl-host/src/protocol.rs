@@ -62,6 +62,11 @@ pub enum Reply {
     },
     /// Will be saved once the person unlocks that profile in the app.
     Unlock,
+    /// A vault is open, but its owner has not let this browser in yet. The app
+    /// now asks.
+    Approve {
+        browser: String,
+    },
     /// The app is running, with no vault open.
     Locked,
     NotRunning,

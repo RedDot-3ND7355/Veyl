@@ -28,7 +28,8 @@ extension, see [docs/BROWSER.md](docs/BROWSER.md).
 | `--data-dir FOLDER` | Keeps vaults in a folder you choose |
 
 On Windows, vaults are kept in `%LOCALAPPDATA%\Veyl`. The folder is safe to copy
-as a backup, but a PIN only works on the device where it was set.
+as a backup, but a PIN or Windows Hello only works on the device where it was set.
+Veyl also makes a backup each day: see Settings.
 
 ## Build the Windows installer
 
@@ -36,7 +37,7 @@ Put `veyl.exe`, `veyl-host.exe`, `extension/` and `installer/START-HERE.txt` in 
 folder, then, with NSIS installed:
 
 ```
-makensis -DVERSION=0.6.0 -DFILES=/path/to/folder -DOUT=/path/to/Veyl-Setup.exe installer/veyl.nsi
+makensis -DVERSION=0.7.0 -DFILES=/path/to/folder -DOUT=/path/to/Veyl-Setup.exe installer/veyl.nsi
 ```
 
 It installs for the current user, without administrator rights. Uninstalling leaves
@@ -48,8 +49,10 @@ the vaults in `%LOCALAPPDATA%\Veyl`.
 | --- | --- |
 | `veyl-core/` | Vaults, encryption, PIN, generator, password checks |
 | `veyl-desktop/` | The app (egui) |
+| `veyl-guard/` | Protection that needs the operating system, and all unsafe code |
 | `veyl-host/` | The helper that connects browsers to the app |
 | `extension/` | The browser extension |
+| `fuzz/` | Feeds damaged data to the parts that read it |
 | `installer/` | The Windows installer (NSIS) |
 | `docs/BROWSER.md` | Setting up and using the extension |
 | `docs/FORMAT.md` | The vault file, byte by byte |

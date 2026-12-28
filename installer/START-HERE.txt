@@ -16,13 +16,22 @@ Add it to Chrome or Edge
 4. Turn on Developer mode.
 5. Choose Load unpacked and pick the extension folder.
 6. Pin Veyl to the toolbar from the puzzle-piece menu.
+7. Press its button. Veyl then asks whether this browser may use your vault:
+   choose Allow. Each vault asks once.
 
 
 Coming from the zip version
 
 Your vaults and settings carry over by themselves. In chrome://extensions,
-remove the old Veyl, then do steps 1 to 6 so that the browser uses the new copy.
+remove the old Veyl, then do steps 1 to 7 so that the browser uses the new copy.
 After any later update, press the round arrow on Veyl's card there.
+
+
+Keep a backup
+
+Veyl makes an encrypted copy each day. In Settings, under Backups, add a second
+folder on a USB drive or in OneDrive, so that a broken PC does not take your
+vault with it.
 
 
 Have it ready when you sign in

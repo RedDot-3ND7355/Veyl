@@ -14,6 +14,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     crypto::{self, SecretKey, WrappedKey, NONCE_LEN, TAG_LEN},
+    entry::Deleted,
     Entry, Error, Id, Result,
 };
 
@@ -69,14 +70,16 @@ impl Header {
     }
 }
 
-#[derive(Serialize)]
-struct BodyRef<'a> {
-    entries: &'a [Entry],
-}
-
-#[derive(Deserialize)]
-struct Body {
-    entries: Vec<Entry>,
+/// The encrypted part.
+#[derive(Default, Serialize, Deserialize)]
+pub(crate) struct Body {
+    pub entries: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trash: Vec<Deleted>,
+    /// Programs that may ask for logins while this vault is open. In here so
+    /// that nothing can add itself to the list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub browsers: Vec<String>,
 }
 
 pub(crate) struct VaultFile {
@@ -96,7 +99,7 @@ impl VaultFile {
         Self::parse(&fs::read(path)?)
     }
 
-    fn parse(bytes: &[u8]) -> Result<Self> {
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
         let prefix = bytes.get(..PREFIX).ok_or(Error::Damaged("too short"))?;
         if &prefix[..8] != MAGIC {
             return Err(Error::Damaged("not a Veyl vault"));
@@ -127,17 +130,16 @@ impl VaultFile {
         })
     }
 
-    pub fn decrypt(&self, key: &SecretKey) -> Result<Vec<Entry>> {
+    pub fn decrypt(&self, key: &SecretKey) -> Result<Body> {
         const BAD: Error = Error::Damaged("contents do not match");
         let plain = crypto::open(key, &self.aad, &self.nonce, &self.sealed).ok_or(BAD)?;
         let (len, rest) = plain.split_first_chunk::<4>().ok_or(BAD)?;
         let json = rest.get(..u32::from_le_bytes(*len) as usize).ok_or(BAD)?;
-        let body: Body = serde_json::from_slice(json).map_err(|_| BAD)?;
-        Ok(body.entries)
+        serde_json::from_slice(json).map_err(|_| BAD)
     }
 }
 
-pub(crate) fn encode(header: &Header, entries: &[Entry], key: &SecretKey) -> Result<Vec<u8>> {
+pub(crate) fn encode(header: &Header, body: &Body, key: &SecretKey) -> Result<Vec<u8>> {
     let json = serde_json::to_vec(header).map_err(|_| Error::Damaged("bad header"))?;
     if json.len() > MAX_HEADER {
         return Err(Error::TooLarge);
@@ -148,7 +150,7 @@ pub(crate) fn encode(header: &Header, entries: &[Entry], key: &SecretKey) -> Res
     out.extend_from_slice(&(json.len() as u32).to_le_bytes());
     out.extend_from_slice(&json);
 
-    let mut body = plaintext(entries)?;
+    let mut body = plaintext(body)?;
     let nonce = crypto::seal(key, &out, &mut body)?;
     if (out.len() + NONCE_LEN + body.len()) as u64 > MAX_FILE {
         return Err(Error::TooLarge);
@@ -160,7 +162,7 @@ pub(crate) fn encode(header: &Header, entries: &[Entry], key: &SecretKey) -> Res
 
 /// Length, JSON, zero padding. Measures first and allocates once, because a
 /// growing buffer would leave unwiped plaintext behind in freed memory.
-fn plaintext(entries: &[Entry]) -> Result<Zeroizing<Vec<u8>>> {
+fn plaintext(body: &Body) -> Result<Zeroizing<Vec<u8>>> {
     struct Count(usize);
     impl Write for Count {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
@@ -171,15 +173,14 @@ fn plaintext(entries: &[Entry]) -> Result<Zeroizing<Vec<u8>>> {
             Ok(())
         }
     }
-    let body = BodyRef { entries };
     let mut count = Count(0);
-    serde_json::to_writer(&mut count, &body).map_err(|_| Error::TooLarge)?;
+    serde_json::to_writer(&mut count, body).map_err(|_| Error::TooLarge)?;
     let len = u32::try_from(count.0).map_err(|_| Error::TooLarge)?;
 
     let padded = (4 + count.0).next_multiple_of(PAD);
     let mut out = Zeroizing::new(Vec::with_capacity(padded + TAG_LEN));
     out.extend_from_slice(&len.to_le_bytes());
-    serde_json::to_writer(&mut *out, &body).map_err(|_| Error::TooLarge)?;
+    serde_json::to_writer(&mut *out, body).map_err(|_| Error::TooLarge)?;
     out.resize(padded, 0);
     Ok(out)
 }

@@ -36,8 +36,10 @@ wrapped      = XChaCha20-Poly1305(wrapping key, vault key,
 | Password | Master password | none | `veyl v1 password` | Vault header |
 | Recovery | 160-bit code | none | `veyl v1 recovery` | Vault header |
 | PIN | 6 to 12 digits | 256-bit device secret | `veyl v1 pin` | `<profile id>.pin` |
+| Hello | Signature of a random challenge, as hex | none | `veyl v1 hello` | `<profile id>.hello` |
 
-Default costs are 256 MiB, 3 passes and 4 lanes. Files asking for less than
+Default costs are 256 MiB, 3 passes and 4 lanes. The Hello slot uses the minimum, as
+its input cannot be guessed. Files asking for less than
 19 MiB or 2 passes, or more than 1 GiB or 16 passes, are refused.
 
 Changing the master password makes a new vault key and key id.
@@ -47,7 +49,14 @@ Changing the master password makes a new vault key and key id.
 After decryption: a 4-byte length, that many bytes of JSON
 (`{"entries": [...]}`), then zeros up to a multiple of 4096 bytes. An entry may hold
 `previous`, up to five replaced passwords with the time of each change. Files
-without it still open.
+without it still open. Two more lists are left out while empty: `trash`, deleted
+entries with the time of deletion, and `browsers`, the programs that may ask for
+logins.
+
+## Backups
+
+`backups/<profile id>-<Unix seconds>.veyl` is an exact copy of a vault file. To restore
+one by hand, copy it to `<profile id>.veyl` while Veyl is closed.
 
 ## Later versions
 

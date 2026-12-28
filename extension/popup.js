@@ -82,6 +82,7 @@ async function refresh() {
 function showNotice(reply) {
   $("profile").textContent = "";
   const text = {
+    approve: `Veyl wants to know if ${reply.browser} may connect. Open it and choose Allow.`,
     locked: "Unlock it in the app, then come back here.",
     not_running: "Start it and unlock your vault to fill logins.",
     not_connected: "In the Veyl app, open Settings and turn on Browser extension.",
@@ -113,7 +114,8 @@ function showOffer(offer) {
   for (const part of ["vault", "notice", "footer"]) $(part).hidden = true;
   $("offer").hidden = false;
   say("");
-  const stopped = offer.status === "not_running";
+  const asking = offer.status === "approve";
+  const stopped = asking || offer.status === "not_running";
   const changed = offer.status === "changed";
   $("offer-title").textContent = changed ? `Update ${offer.title}?` : "Save this login?";
   $("offer-host").textContent = offer.host;
@@ -144,7 +146,9 @@ function showOffer(offer) {
   const chosen = () => profiles.find((p) => p.id === document.querySelector("[name=profile]:checked")?.value);
   function explainChoice() {
     const p = chosen();
-    $("offer-note").textContent = stopped
+    $("offer-note").textContent = asking
+      ? "Veyl wants to know if this browser may connect. Open it and choose Allow, and this comes back."
+      : stopped
       ? "Veyl is not running. Open it, and this comes back so you can choose where to save."
       : !p?.open
         ? `${p?.name} is locked. Veyl will ask you to unlock it, then save this.`

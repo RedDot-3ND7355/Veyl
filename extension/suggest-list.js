@@ -92,10 +92,12 @@ async function refresh() {
     $("title").textContent = empty ? "No login here" : explain(reply);
     $("text").textContent = empty
       ? `Nothing saved for this site in ${reply.profile}.`
-      : reply.type === "not_running"
+      : reply.type === "approve"
+        ? `Choose Allow in Veyl to let ${reply.browser} in.`
+        : reply.type === "not_running"
         ? "Open the app to see your logins."
         : "Unlock the app to see your logins.";
-    $("open").textContent = empty ? "Switch profile" : reply.type === "not_running" ? "Open Veyl" : "Unlock Veyl";
+    $("open").textContent = empty ? "Switch profile" : ["approve", "not_running"].includes(reply.type) ? "Open Veyl" : "Unlock Veyl";
   }
   $("all").hidden = false;
   size();

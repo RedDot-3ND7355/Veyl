@@ -121,6 +121,11 @@ fn every_control_has_a_name() {
             r.open().view = view;
             r.settle("a view");
         }
+        let gone = r.open().vault.entries()[1].id();
+        r.open().vault.remove(gone).unwrap();
+        r.open().view = View::Trash;
+        assert!(has(&r.settle("the trash"), "Restore"));
+        r.open().vault.restore_entry(gone).unwrap();
         r.open().view = View::All;
         let id = r.open().vault.entries()[0].id();
         r.open().panel = Panel::view(id);
@@ -137,6 +142,8 @@ fn every_control_has_a_name() {
             Modal::password(true),
             Modal::Profile { name: "Work".into(), color: [1, 2, 3] },
             Modal::Delete { typed: String::new() },
+            Modal::Browser("/opt/browser".into()),
+            Modal::Folder { path: String::new(), error: "No".into() },
             Modal::Code { code: veyl_core::Secret::new("ABCD-EFGH"), saved: false },
         ] {
             r.open().modal = Some(modal);
@@ -144,6 +151,8 @@ fn every_control_has_a_name() {
         }
         r.app.lock(None);
         assert!(has(&r.settle("the lock screen"), "Delete"));
+        r.app.screen = Screen::Restore(r.app.restore_screen(None));
+        assert!(has(&r.settle("restoring"), "Restore"));
     }
 }
 
@@ -170,4 +179,20 @@ fn the_keyboard_is_enough() {
     r.wait();
     r.settle("the vault again");
     r.open();
+}
+
+/// As when Windows locks: the vault goes, unless the person turned that off.
+#[test]
+fn locks_along_with_the_system() {
+    let mut r = Robot::new((1240.0, 800.0));
+    r.app.start_demo();
+    r.wait();
+    r.app.settings.lock_with_system = false;
+    r.app.system_locked();
+    r.settle("the vault");
+    r.open();
+    r.app.settings.lock_with_system = true;
+    r.app.system_locked();
+    r.settle("the lock screen");
+    assert!(matches!(r.app.screen, Screen::Lock(_)));
 }

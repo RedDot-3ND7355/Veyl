@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, vec2, Align2, Color32, Id, Role, Sense, Stroke, Ui, Vec2, WidgetInfo};
 use veyl_core::{
+    hello,
     pin::{self, Status},
     Error, RecoveryCode, Secret,
 };
@@ -20,6 +21,7 @@ use crate::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum With {
+    Hello,
     Pin,
     Password,
     Recovery,
@@ -29,6 +31,7 @@ pub struct Lock {
     pub id: veyl_core::Id,
     with: With,
     has_pin: bool,
+    has_hello: bool,
     text: Zeroizing<String>,
     message: Option<String>,
     wait_until: Option<Instant>,
@@ -44,11 +47,17 @@ impl Lock {
             Status::Wait(d) => Some(Instant::now() + d),
             _ => None,
         };
-        let with = if has_pin { With::Pin } else { With::Password };
+        let has_hello = hello::is_on(&place.dir, id) && crate::hello::available();
+        let with = match (has_hello, has_pin) {
+            (true, _) => With::Hello,
+            (_, true) => With::Pin,
+            _ => With::Password,
+        };
         Self {
             id,
             with,
             has_pin,
+            has_hello,
             text: Zeroizing::default(),
             message: None,
             wait_until,
@@ -101,7 +110,8 @@ impl Veyl {
             self.new_login = None;
         }
         let saving = self.new_login.as_ref().filter(|n| n.profile == l.id).map(|n| n.site.clone());
-        let (mut pick, mut submit, mut create, mut leave) = (None, false, false, false);
+        let (mut pick, mut submit, mut leave) = (None, false, false);
+        let (mut create, mut restore) = (false, false);
 
         widgets::centered(ui, "lock", |ui| {
             widgets::logo(ui, 38.0);
@@ -142,6 +152,7 @@ impl Veyl {
                             _ if busy => ("Unlocking".into(), SOFT),
                             _ => (
                                 match l.with {
+                                    With::Hello => "Use your face, fingerprint or Windows PIN",
                                     With::Pin => "Enter your 6-digit PIN",
                                     With::Password => "Enter your master password",
                                     With::Recovery => "Enter your recovery code",
@@ -157,6 +168,15 @@ impl Veyl {
                         }
                     });
                     match l.with {
+                        With::Hello => {
+                            let w = ui.available_width();
+                            let go =
+                                button(ui, "Unlock with Windows Hello", Kind::Primary, Some(w));
+                            if std::mem::take(&mut l.focus) {
+                                go.request_focus();
+                            }
+                            submit = go.clicked();
+                        }
                         With::Pin => submit = pin_pad(ui, &mut l, busy || wait.is_some()),
                         With::Password | With::Recovery => {
                             let recovery = l.with == With::Recovery;
@@ -181,12 +201,16 @@ impl Veyl {
                         }
                     }
                     let w = ui.available_width();
-                    let (now, has_pin) = (l.with, l.has_pin);
+                    let (now, has_pin, has_hello) = (l.with, l.has_pin, l.has_hello);
                     let mut offer = |ui: &mut Ui, on: bool, label: &str, with: With| {
                         if on && button(ui, label, Kind::Plain, Some(w)).clicked() {
                             l.switch(with);
                         }
                     };
+                    let other = now != With::Hello && now != With::Recovery;
+                    offer(ui, has_hello && other, "Use Windows Hello", With::Hello);
+                    offer(ui, now == With::Hello && has_pin, "Use PIN instead", With::Pin);
+                    offer(ui, now == With::Hello, "Use master password", With::Password);
                     offer(ui, now == With::Pin, "Use master password", With::Password);
                     offer(ui, now == With::Password && has_pin, "Use PIN instead", With::Pin);
                     let forgot = now == With::Password && info.has_recovery_code;
@@ -199,7 +223,12 @@ impl Veyl {
                 widgets::text(ui, "Sample vaults. The PIN is 123456.", body(15.0), SOFT);
                 leave = button(ui, "Leave the demo", Kind::Plain, None).clicked();
             } else if !busy {
-                create = button(ui, "New profile", Kind::Plain, None).clicked();
+                ui.horizontal(|ui| {
+                    // Two buttons, centred by hand.
+                    ui.add_space((ui.available_width() - 276.0).max(0.0) / 2.0);
+                    create = button(ui, "New profile", Kind::Plain, Some(128.0)).clicked();
+                    restore = button(ui, "Restore a backup", Kind::Plain, Some(140.0)).clicked();
+                });
             }
             for note in &self.damaged {
                 widgets::text(ui, format!("Could not read {note}"), body(14.0), WARN);
@@ -216,6 +245,9 @@ impl Veyl {
         if create {
             return Screen::Setup(crate::setup::Setup::new(false));
         }
+        if restore {
+            return Screen::Restore(self.restore_screen(Some(l.id)));
+        }
         if let Some(id) = pick {
             return Screen::Lock(Lock::new(&self.place, id));
         }
@@ -231,6 +263,7 @@ impl Veyl {
         let text = Secret::new(l.text.as_str());
         self.run(move || -> Then {
             let result = match with {
+                With::Hello => hello::unlock(&place.dir, id, &crate::hello::Hello),
                 With::Pin => pin::unlock(&place.dir, id, &text, &*place.store),
                 With::Password => place.dir.unlock(id, &text),
                 With::Recovery => RecoveryCode::parse(text.expose())

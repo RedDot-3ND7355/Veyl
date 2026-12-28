@@ -1,0 +1,73 @@
+name: Check
+
+on:
+  push:
+    branches: [main, "release/**"]
+  pull_request:
+  # New holes are found in old libraries too.
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Tests on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: rustup default stable
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  extension:
+    name: Extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts parse
+        run: for f in extension/*.js; do node --input-type=module --check < "$f" || exit 1; done
+      - name: Same version as the app
+        run: |
+          app=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          test "$(jq -r .version extension/manifest.json)" = "$app"
+
+  libraries:
+    name: Known holes in libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install cargo-audit --locked
+      # What is ignored, and why, is in .cargo/audit.toml.
+      - run: cargo audit
+
+  fuzz:
+    name: Damaged input
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo +nightly install cargo-fuzz --locked
+      - run: |
+          for target in vault site message; do
+            cargo +nightly fuzz run "$target" -- -max_total_time=90
+          done

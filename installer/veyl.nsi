@@ -1,5 +1,5 @@
 ; Builds the Windows installer:
-;   makensis -DVERSION=0.6.0 -DFILES=folder -DOUT=Veyl-Setup.exe installer/veyl.nsi
+;   makensis -DVERSION=0.7.0 -DFILES=folder -DOUT=Veyl-Setup.exe installer/veyl.nsi
 ; FILES holds veyl.exe, veyl-host.exe, extension\ and START-HERE.txt.
 ;
 ; Installs for the current user only, so it never asks for administrator

@@ -4,10 +4,13 @@
 //! encrypts. Its 192-bit nonces are safe to pick at random, which the 96-bit
 //! nonces of AES-GCM are not over a vault's lifetime of saves.
 
+use std::ops::{Deref, DerefMut};
+
 use argon2::{Algorithm, Argon2, AssociatedData, ParamsBuilder, Version};
 use chacha20poly1305::{aead::AeadInPlace, Key, KeyInit, XChaCha20Poly1305, XNonce};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
+use veyl_guard::Locked;
 use zeroize::Zeroizing;
 
 use crate::{Error, Result};
@@ -16,7 +19,42 @@ pub(crate) const KEY_LEN: usize = 32;
 pub(crate) const NONCE_LEN: usize = 24;
 pub(crate) const TAG_LEN: usize = 16;
 
-pub(crate) type SecretKey = Zeroizing<[u8; KEY_LEN]>;
+/// A key, in memory that is never swapped to disk.
+#[derive(Clone)]
+pub(crate) struct SecretKey(Locked);
+
+impl Default for SecretKey {
+    fn default() -> Self {
+        Self(Locked::zeroed(KEY_LEN))
+    }
+}
+
+impl Deref for SecretKey {
+    type Target = [u8; KEY_LEN];
+    fn deref(&self) -> &Self::Target {
+        (&*self.0).try_into().expect("always this long")
+    }
+}
+
+impl DerefMut for SecretKey {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        (&mut *self.0).try_into().expect("always this long")
+    }
+}
+
+#[cfg(test)]
+impl PartialEq for SecretKey {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+#[cfg(test)]
+impl std::fmt::Debug for SecretKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretKey(***)")
+    }
+}
 
 pub(crate) fn random<const N: usize>() -> Result<[u8; N]> {
     let mut out = [0; N];

@@ -43,6 +43,14 @@ pub struct OldPassword {
     pub replaced_at: u64,
 }
 
+/// An entry in the trash.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Deleted {
+    pub entry: Entry,
+    /// Unix seconds.
+    pub deleted_at: u64,
+}
+
 /// How many replaced passwords an entry keeps.
 const KEEP_OLD: usize = 5;
 

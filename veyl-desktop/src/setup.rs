@@ -87,6 +87,7 @@ pub fn new_password_fields(
 impl Veyl {
     pub fn show_setup(&mut self, ui: &mut Ui, mut s: Setup) -> Screen {
         let (mut create, mut back, mut demo) = (false, false, false);
+        let mut restore = false;
         widgets::centered(ui, "setup", |ui| {
             widgets::logo(ui, 38.0);
             ui.add_space(8.0);
@@ -136,11 +137,15 @@ impl Veyl {
             if s.first {
                 ui.add_space(6.0);
                 demo = button(ui, "Explore with sample data first", Kind::Plain, None).clicked();
+                restore = button(ui, "Restore a backup", Kind::Plain, None).clicked();
             }
         });
         if back {
             self.lock(None);
             return Screen::Blank;
+        }
+        if restore {
+            return Screen::Restore(self.restore_screen(None));
         }
         if demo {
             self.start_demo();

@@ -12,7 +12,14 @@ use veyl_host::{
     EXTENSION_ID,
 };
 
+/// Logins pass through here too.
+#[global_allocator]
+static HEAP: veyl_guard::WipingHeap = veyl_guard::WipingHeap;
+
 fn main() -> ExitCode {
+    // Not on Linux, where it would also keep Veyl from seeing who is calling.
+    #[cfg(windows)]
+    veyl_guard::harden();
     // Browsers pass the caller's origin first, and check it themselves too.
     let ours = format!("chrome-extension://{EXTENSION_ID}/");
     if std::env::args().nth(1) != Some(ours) {

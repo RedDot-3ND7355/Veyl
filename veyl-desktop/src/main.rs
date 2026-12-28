@@ -6,13 +6,16 @@ mod browser;
 mod clipboard;
 mod demo;
 mod entry_panel;
+mod hello;
 mod icons;
 mod lock;
 mod modals;
+mod restore;
 mod settings;
 mod setup;
 mod startup;
 mod theme;
+mod trash;
 #[cfg(test)]
 mod ui_tests;
 mod vault_view;
@@ -22,9 +25,13 @@ use std::{path::PathBuf, sync::Arc};
 
 use eframe::egui::{IconData, ViewportBuilder};
 
+#[global_allocator]
+static HEAP: veyl_guard::WipingHeap = veyl_guard::WipingHeap;
+
 const USAGE: &str = "Usage: veyl [--demo] [--data-dir FOLDER] [--background]";
 
 fn main() {
+    veyl_guard::harden();
     let mut demo = false;
     let mut background = false;
     let mut root = None;

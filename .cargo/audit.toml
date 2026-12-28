@@ -1,0 +1,6 @@
+[advisories]
+ignore = [
+    # zbus: a malformed message can cut the app off from D-Bus. Linux only, not
+    # in the Windows build. Waits on newer keychain and accessibility libraries.
+    "RUSTSEC-2026-0724",
+]

@@ -1,0 +1,35 @@
+[package]
+name = "veyl-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+url = "2"
+veyl-core = { path = "../veyl-core", default-features = false, features = ["fuzzing"] }
+veyl-host = { path = "../veyl-host" }
+
+[[bin]]
+name = "vault"
+path = "fuzz_targets/vault.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "site"
+path = "fuzz_targets/site.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "message"
+path = "fuzz_targets/message.rs"
+test = false
+doc = false
+
+# Not part of the app.
+[workspace]

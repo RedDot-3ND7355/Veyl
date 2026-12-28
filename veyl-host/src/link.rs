@@ -74,10 +74,11 @@ pub struct Server {
 const MAX_CALLERS: usize = 8;
 
 impl Server {
-    /// Calls `answer` for each request, from background threads.
+    /// Calls `answer` for each request, from background threads. It also gets
+    /// the caller's process id, where the system tells.
     pub fn start(
         dir: PathBuf,
-        answer: impl Fn(Request) -> Reply + Send + Sync + 'static,
+        answer: impl Fn(Request, Option<u32>) -> Reply + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
@@ -115,12 +116,14 @@ impl Server {
                     callers.fetch_sub(1, Ordering::Relaxed);
                     continue;
                 }
+                #[allow(clippy::unnecessary_cast)] // Not a u32 on every system.
+                let pid = caller.peer_creds().ok().and_then(|c| c.pid()).map(|p| p as u32);
                 let (token, answer, callers) = (token.clone(), answer.clone(), callers.clone());
                 thread::spawn(move || {
                     // Without the token, hang up and say nothing.
                     if let Ok(Some(call)) = protocol::read::<Call>(&mut caller) {
                         if same(call.token.as_bytes(), token.as_bytes()) {
-                            let _ = protocol::write(&mut caller, &answer(call.request));
+                            let _ = protocol::write(&mut caller, &answer(call.request, pid));
                             // Wait for the caller to hang up: on Windows,
                             // closing first can discard what it has not read.
                             let _ = io::Read::read(&mut caller, &mut [0]);
@@ -197,7 +200,8 @@ mod tests {
         let dir = tmp.path().join("browser");
         assert!(ask(&dir, Request::Open).unwrap().is_none(), "nothing is running yet");
 
-        let server = Server::start(dir.clone(), |r| match r {
+        let server = Server::start(dir.clone(), |r, pid| match r {
+            _ if pid != Some(std::process::id()) => Reply::error("wrong caller"),
             Request::Open => Reply::Done,
             _ => Reply::Locked,
         })
@@ -223,8 +227,8 @@ mod tests {
     fn a_second_app_keeps_its_session_when_the_first_closes() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
-        let first = Server::start(dir.clone(), |_| Reply::Locked).unwrap();
-        let second = Server::start(dir.clone(), |_| Reply::Done).unwrap();
+        let first = Server::start(dir.clone(), |_, _| Reply::Locked).unwrap();
+        let second = Server::start(dir.clone(), |_, _| Reply::Done).unwrap();
         drop(first);
         assert!(matches!(ask(&dir, Request::Open).unwrap(), Some(Reply::Done)));
         drop(second);
@@ -235,7 +239,7 @@ mod tests {
     fn the_session_file_is_private() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
-        let _server = Server::start(tmp.path().into(), |_| Reply::Done).unwrap();
+        let _server = Server::start(tmp.path().into(), |_, _| Reply::Done).unwrap();
         let mode = fs::metadata(session_file(tmp.path())).unwrap().permissions().mode();
         assert_eq!(mode & 0o077, 0);
     }

@@ -101,14 +101,17 @@ impl VaultDir {
         Vault::unlock_with_recovery(self.existing(id)?, code, self.kdf)
     }
 
-    /// Deletes a profile for good, along with its PIN data.
+    /// Deletes a profile for good, along with its PIN data and its backups in
+    /// this folder.
     pub fn delete(&self, id: Id, store: &dyn pin::DeviceStore) -> Result<()> {
         let path = self.existing(id)?;
         fs::remove_file(path)?;
+        self.remove_backups(id, &self.backup_folder())?;
+        remove_if_present(&self.hello_path(id))?;
         pin::disable(self, id, store)
     }
 
-    fn existing(&self, id: Id) -> Result<PathBuf> {
+    pub(crate) fn existing(&self, id: Id) -> Result<PathBuf> {
         let path = self.vault_path(id);
         if path.try_exists()? {
             Ok(path)
@@ -127,8 +130,16 @@ impl VaultDir {
         self.kdf
     }
 
-    fn vault_path(&self, id: Id) -> PathBuf {
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub(crate) fn vault_path(&self, id: Id) -> PathBuf {
         self.root.join(format!("{id}.veyl"))
+    }
+
+    pub(crate) fn hello_path(&self, id: Id) -> PathBuf {
+        self.root.join(format!("{id}.hello"))
     }
 
     pub(crate) fn pin_path(&self, id: Id) -> PathBuf {

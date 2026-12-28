@@ -18,6 +18,7 @@ use veyl_host::{
 use crate::{
     app::{Screen, Veyl},
     lock::Lock,
+    modals::Modal,
     settings::Settings,
     vault_view::Open,
 };
@@ -83,7 +84,8 @@ impl NewLogin {
 const LISTED: usize = 30;
 
 pub struct Bridge {
-    inbox: Receiver<(Request, SyncSender<Reply>)>,
+    /// Requests, with the program that each came from.
+    inbox: Receiver<(Request, String, SyncSender<Reply>)>,
     _server: Server,
 }
 
@@ -92,9 +94,12 @@ impl Bridge {
         register::add()?;
         let (tx, inbox) = mpsc::channel();
         let ctx = ctx.clone();
-        let server = Server::start(link::dir()?, move |request| {
+        let server = Server::start(link::dir()?, move |request, pid| {
+            let Some(browser) = pid.and_then(who) else {
+                return Reply::error("Only Veyl's own helper can ask");
+            };
             let (reply, answer) = mpsc::sync_channel(1);
-            if tx.send((request, reply)).is_err() {
+            if tx.send((request, browser, reply)).is_err() {
                 return Reply::NotRunning;
             }
             ctx.request_repaint();
@@ -143,17 +148,31 @@ impl Veyl {
     }
 
     pub fn answer_browser(&mut self) {
-        while let Some((request, reply)) =
+        while let Some((request, browser, reply)) =
             self.bridge.as_ref().and_then(|b| b.inbox.try_recv().ok())
         {
-            let _ = reply.send(self.answer(request));
+            let _ = reply.send(self.answer(request, browser));
         }
     }
 
-    fn answer(&mut self, request: Request) -> Reply {
+    fn answer(&mut self, request: Request, browser: String) -> Reply {
         if matches!(request, Request::Open) {
             self.come_forward();
             return Reply::Done;
+        }
+        if let Screen::Open(open) = &self.screen {
+            if !open.vault.browsers().contains(&browser) {
+                if self.refused.contains(&browser) {
+                    return Reply::error("You did not allow this browser. Settings can undo that.");
+                }
+                let (name, _) = browser_name(&browser);
+                // Not again if that question is on screen now.
+                if !matches!(&open.modal, Some(Modal::Browser(shown)) if *shown == browser) {
+                    self.asking = Some(browser);
+                }
+                self.ctx.request_repaint();
+                return Reply::Approve { browser: name };
+            }
         }
         let request = match request {
             Request::Check { url, username, password } => {
@@ -350,6 +369,32 @@ pub fn come_forward(ctx: &Context) {
     ] {
         ctx.send_viewport_cmd(command);
     }
+}
+
+/// The program that a helper works for, if the caller is our own helper.
+fn who(helper: u32) -> Option<String> {
+    let real = |p: PathBuf| p.canonicalize().ok();
+    let expected = register::helper().ok().and_then(real)?;
+    if veyl_guard::program_of(helper).and_then(real)? != expected {
+        return None;
+    }
+    Some(veyl_guard::browser_of(helper)?.display().to_string())
+}
+
+/// What people call the browser with this program, and whether it is one that
+/// Veyl knows.
+pub fn browser_name(program: &str) -> (String, bool) {
+    let file = Path::new(program).file_stem().unwrap_or_default().to_string_lossy();
+    let known = match file.to_lowercase().as_str() {
+        "chrome" | "google-chrome" => "Google Chrome",
+        "msedge" | "microsoft-edge" => "Microsoft Edge",
+        "chromium" => "Chromium",
+        "brave" => "Brave",
+        "vivaldi" => "Vivaldi",
+        "opera" => "Opera",
+        _ => return (file.into_owned(), false),
+    };
+    (known.into(), true)
 }
 
 /// The extension's files, kept beside the program.

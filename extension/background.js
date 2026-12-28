@@ -76,7 +76,11 @@ async function consider(tabId) {
   // Busy, or without a vault yet: keep it, in case asking again goes better.
   if (reply.type === "error") return null;
   const offer =
-    reply.type === "check" ? reply : reply.type === "not_running" ? { status: "not_running" } : null;
+    reply.type === "check"
+      ? reply
+      : ["approve", "not_running"].includes(reply.type)
+        ? { status: reply.type }
+        : null;
   if (!offer || offer.status === "known") {
     await drop(tabId);
     return null;
@@ -127,7 +131,7 @@ async function count({ tab, url }) {
   const reply = await ask({ type: "list", url });
   const rows = reply.type === "list" ? reply.matches.length : 0;
   if (!(await held(tab.id))?.offer) await badge(tab.id, rows ? String(rows) : "");
-  return { show: rows > 0 || ["locked", "not_running"].includes(reply.type), rows };
+  return { show: rows > 0 || ["approve", "locked", "not_running"].includes(reply.type), rows };
 }
 
 /** What the popup may know. The password itself stays here. */
@@ -144,7 +148,7 @@ async function offerOnceRunning(tabId) {
   for (let i = 0; i < 20; i++) {
     await new Promise((done) => setTimeout(done, 1000));
     const login = await consider(tabId);
-    if (login && login.offer.status !== "not_running") return offer(tabId);
+    if (login && !["approve", "not_running"].includes(login.offer.status)) return offer(tabId);
   }
 }
 

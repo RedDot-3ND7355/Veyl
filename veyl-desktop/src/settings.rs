@@ -1,4 +1,7 @@
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 use veyl_core::Id;
@@ -20,6 +23,10 @@ pub struct Settings {
     pub motion: Motion,
     /// Keeps the window out of screenshots and screen sharing.
     pub private_window: bool,
+    /// Lock when Windows locks or sleeps.
+    pub lock_with_system: bool,
+    /// Where a second copy of each backup goes.
+    pub backup_folder: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +56,8 @@ impl Default for Settings {
             zoom: 1.0,
             motion: Motion::System,
             private_window: false,
+            lock_with_system: true,
+            backup_folder: None,
         }
     }
 }

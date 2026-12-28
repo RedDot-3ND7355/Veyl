@@ -260,7 +260,7 @@ impl Veyl {
                     if open.vault.remove(id).is_ok() {
                         open.health.update(open.vault.entries(), id);
                         if self.save(open) {
-                            self.say("Entry deleted");
+                            self.say("Moved to the trash");
                         }
                     }
                 }
@@ -287,7 +287,7 @@ impl Veyl {
             Ok(id) => {
                 open.health.update(open.vault.entries(), id);
                 // A new entry might not fit the current filter: show it.
-                if draft.id.is_none() || open.view == View::Settings {
+                if draft.id.is_none() || matches!(open.view, View::Settings | View::Trash) {
                     open.view = View::All;
                     open.query.clear();
                 }
@@ -432,7 +432,7 @@ fn view_entry(
         act = Some(Act::Edit);
     }
     let w = ui.available_width();
-    let label = if *sure { "Click again to delete for good" } else { "Delete entry" };
+    let label = if *sure { "Click again to delete it" } else { "Delete entry" };
     if button(ui, label, Kind::Danger, Some(w)).clicked() {
         if *sure {
             act = Some(Act::Delete);
