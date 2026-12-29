@@ -180,7 +180,8 @@ filled into it.
 ## Tested so far
 
 - Vaults written by 0.5, 0.6 and 0.7 open, with their password and their recovery code,
-  and keep everything once saved by this version.
+  and keep everything once saved by this version. That holds with argon2 0.6 and
+  chacha20poly1305 0.11, the libraries those vaults were not made with.
 - Sample exports in the columns of Chrome, Edge, Firefox, Bitwarden, 1Password and
   KeePassXC, and Veyl's own export read back unchanged.
 - 2FA codes against the RFC 6238 test values.

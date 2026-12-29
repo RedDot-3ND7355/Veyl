@@ -7,7 +7,7 @@
 use std::ops::{Deref, DerefMut};
 
 use argon2::{Algorithm, Argon2, AssociatedData, ParamsBuilder, Version};
-use chacha20poly1305::{aead::AeadInPlace, Key, KeyInit, XChaCha20Poly1305, XNonce};
+use chacha20poly1305::{aead::AeadInOut, KeyInit, XChaCha20Poly1305};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use veyl_guard::Locked;
@@ -134,8 +134,8 @@ pub(crate) fn derive_key(
 /// Encrypts `data` in place and appends the tag. Returns the fresh nonce.
 pub(crate) fn seal(key: &SecretKey, aad: &[u8], data: &mut Vec<u8>) -> Result<[u8; NONCE_LEN]> {
     let nonce = random()?;
-    let tag = XChaCha20Poly1305::new(Key::from_slice(&**key))
-        .encrypt_in_place_detached(XNonce::from_slice(&nonce), aad, data)
+    let tag = XChaCha20Poly1305::new((&**key).into())
+        .encrypt_inout_detached((&nonce).into(), aad, data.as_mut_slice().into())
         .map_err(|_| Error::TooLarge)?;
     data.extend_from_slice(&tag);
     Ok(nonce)
@@ -151,8 +151,9 @@ pub(crate) fn open(
     let split = sealed.len().checked_sub(TAG_LEN)?;
     let (body, tag) = sealed.split_at(split);
     let mut data = Zeroizing::new(body.to_vec());
-    XChaCha20Poly1305::new(Key::from_slice(&**key))
-        .decrypt_in_place_detached(XNonce::from_slice(nonce), aad, &mut data, tag.into())
+    let tag: &[u8; TAG_LEN] = tag.try_into().ok()?;
+    XChaCha20Poly1305::new((&**key).into())
+        .decrypt_inout_detached(nonce.into(), aad, data.as_mut_slice().into(), tag.into())
         .ok()?;
     Some(data)
 }

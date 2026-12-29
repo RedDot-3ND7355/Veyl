@@ -38,7 +38,7 @@ Veyl.** Reaching 1.0 does not change that.
 
 - [ ] A new installer in Veyl's own style
 - [ ] Windows Hello, locking with Windows and the extension confirmed on real PCs
-- [ ] Newer encryption libraries, once vaults from every earlier version are shown to
+- [x] Newer encryption libraries, once vaults from every earlier version are shown to
       open with them
 - [ ] Tested with a real screen reader
 - [ ] A license, and a private way to report security holes
