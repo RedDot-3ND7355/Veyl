@@ -32,6 +32,9 @@ Entries need a website, such as `fernmail.example`, to be offered on a page.
 | Save a login you typed | Popup, **Save the login typed on this page** |
 | Find a login for another site | Type in the popup's search box |
 
+Start Veyl normally, not as administrator. Windows keeps the browser from talking
+to programs run as administrator, and the extension says so.
+
 If a site has several logins, Alt+Shift+L opens the popup so you can choose. If a
 key does nothing, another extension may have it: change it at
 `chrome://extensions/shortcuts`.

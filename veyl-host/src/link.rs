@@ -183,8 +183,12 @@ pub fn ask(dir: &Path, request: Request) -> io::Result<Option<Reply>> {
     let Ok(bytes) = fs::read(session_file(dir)) else { return Ok(None) };
     let session: Session = serde_json::from_slice(&bytes)?;
     // The file outlives a crash, so nobody answering also means "not running".
-    let Ok(mut app) = socket_name(&session.name).and_then(Stream::connect) else {
-        return Ok(None);
+    // Refused is different: an app run as administrator lets others read its
+    // pipe but not write to it.
+    let mut app = match socket_name(&session.name).and_then(Stream::connect) {
+        Ok(app) => app,
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Err(e),
+        Err(_) => return Ok(None),
     };
     protocol::write(&mut app, &Call { token: session.token, request })?;
     protocol::read(&mut app)

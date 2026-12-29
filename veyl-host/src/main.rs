@@ -54,9 +54,15 @@ fn answer(request: Request) -> Reply {
             Err(e) => Reply::error(format!("Veyl could not be started: {e}")),
         },
         Ok(None) => Reply::NotRunning,
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Reply::error(ELEVATED),
         Err(_) => Reply::error("Veyl did not answer. Try again."),
     }
 }
+
+/// The browser runs as you, and Windows keeps it from talking to anything run
+/// as administrator.
+const ELEVATED: &str = "Veyl is running as administrator, so the browser cannot reach it. \
+                        Close Veyl and start it normally.";
 
 fn start_app() -> io::Result<()> {
     let name = if cfg!(windows) { "veyl.exe" } else { "veyl" };

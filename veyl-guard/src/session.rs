@@ -109,15 +109,43 @@ mod windows {
     mod tests {
         use super::*;
         use std::{sync::mpsc, time::Duration};
-        use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, SendMessageW};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            FindWindowExW, GetWindowThreadProcessId, SendMessageW,
+        };
+
+        /// This test's own window. A Veyl that is open has one by the same name,
+        /// and must not be sent a lock.
+        fn ours() -> HWND {
+            let mut after = std::ptr::null_mut();
+            loop {
+                // SAFETY: looks windows up by a constant name, and reads the
+                // process of each into a local.
+                let (found, pid) = unsafe {
+                    let found = FindWindowExW(
+                        std::ptr::null_mut(),
+                        after,
+                        w!("VeylSession"),
+                        std::ptr::null(),
+                    );
+                    let mut pid = 0;
+                    if !found.is_null() {
+                        GetWindowThreadProcessId(found, &mut pid);
+                    }
+                    (found, pid)
+                };
+                if found.is_null() || pid == std::process::id() {
+                    return found;
+                }
+                after = found;
+            }
+        }
 
         #[test]
         fn hears_locking_and_sleep_only() {
             let (tx, rx) = mpsc::channel();
             super::super::watch(move || tx.send(()).unwrap());
             let window = loop {
-                // SAFETY: looks a window up by a constant name.
-                let found = unsafe { FindWindowW(w!("VeylSession"), std::ptr::null()) };
+                let found = ours();
                 if !found.is_null() {
                     break found;
                 }
