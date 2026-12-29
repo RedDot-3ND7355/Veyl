@@ -14,7 +14,7 @@ os-keychain = ["dep:keyring"]
 fuzzing = []
 
 [dependencies]
-argon2 = { version = "0.5", features = ["zeroize"] }
+argon2 = { version = "0.6", features = ["zeroize"] }
 chacha20poly1305 = "0.10"
 getrandom = "0.3"
 hex = { version = "0.4", features = ["serde"] }
