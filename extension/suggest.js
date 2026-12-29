@@ -35,6 +35,8 @@ if (!globalThis.veylSuggest) {
 
   /** Login fields, each with its mark. */
   const marks = new Map();
+  /** What each marked field is for: "login", "new" or "code". */
+  const kinds = new Map();
   /** What background.js said: { show, rows }. */
   let state = null;
   /** The open list: { frame, field, height }. */
@@ -134,8 +136,10 @@ if (!globalThis.veylSuggest) {
   /** Finds the login fields again, and asks whether there are logins for them. */
   async function look(again = false) {
     if (!alive()) return stop();
-    const fields = form.loginFields();
-    if (!fields.length) {
+    const logins = form.loginFields();
+    const fresh = form.newSecrets();
+    const codes = form.codeFields();
+    if (!logins.length && !fresh.length && !codes.length) {
       if (marks.size) clear();
       return;
     }
@@ -143,7 +147,14 @@ if (!globalThis.veylSuggest) {
       asked = Date.now();
       state = await chrome.runtime.sendMessage({ type: "form" }).catch(() => null);
     }
-    if (!state?.show) return clear();
+    kinds.clear();
+    if (state?.show) logins.forEach((f) => kinds.set(f, "login"));
+    if (state?.reachable) fresh.forEach((f) => kinds.set(f, "new"));
+    // Several one-character boxes: one mark, on the first.
+    const code = codes.filter((f) => f.maxLength !== 1 || f === codes.find((c) => c.maxLength === 1));
+    if (state?.codes || (state?.reachable && !state.open)) code.forEach((f) => kinds.set(f, "code"));
+    const fields = [...kinds.keys()];
+    if (!fields.length) return clear();
     for (const [field, button] of marks) {
       if (fields.includes(field)) continue;
       button.remove();
@@ -177,13 +188,20 @@ if (!globalThis.veylSuggest) {
     frame.title = "Veyl logins";
     // Lets it load on sites that refuse frames from elsewhere (COEP).
     frame.credentialless = true;
-    frame.src = chrome.runtime.getURL("suggest.html");
+    const kind = kinds.get(field) ?? "login";
+    frame.src = `${chrome.runtime.getURL("suggest.html")}?kind=${kind}`;
     // A first guess. The frame says how tall it is once it knows.
-    list = { frame, field, height: state.rows ? 106 + 70 * Math.min(state.rows, 4) : 166 };
+    const rows = kind === "new" ? 1 : kind === "code" ? state.codes : state.rows;
+    list = { frame, field, height: rows ? 106 + 70 * Math.min(rows, 4) : 166 };
     placeList();
     root.append(frame);
     form.choose(field);
-    status.textContent = "Veyl logins. Press the down arrow to choose one.";
+    status.textContent =
+      kind === "new"
+        ? "Veyl can suggest a new password. Press the down arrow to see it."
+        : kind === "code"
+          ? "Veyl 2FA codes. Press the down arrow to choose one."
+          : "Veyl logins. Press the down arrow to choose one.";
   }
 
   function close() {

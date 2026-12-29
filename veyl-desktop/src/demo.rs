@@ -81,6 +81,10 @@ fn build() -> veyl_core::Result<(tempfile::TempDir, Place, Vault)> {
                     hidden: true,
                 }];
             }
+            if *title == "Fernmail" {
+                // RFC 4648's example key, not a real account's.
+                e.totp = Secret::new("JBSWY3DPEHPK3PXP");
+            }
             let id = vault.add(e)?;
             if *favorite {
                 vault.mark_used(id)?;

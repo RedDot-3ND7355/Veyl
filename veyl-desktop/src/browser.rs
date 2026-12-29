@@ -68,11 +68,18 @@ impl NewLogin {
             let only = here.next()?;
             return here.next().is_none().then_some(only);
         }
-        here.find(|e| e.username.trim().eq_ignore_ascii_case(&self.username))
+        let all: Vec<&Entry> = here.collect();
+        let named = all.iter().find(|e| e.username.trim().eq_ignore_ascii_case(&self.username));
+        // Saved from a suggested password before the username was typed.
+        let unnamed = || all.iter().find(|e| e.username.is_empty() && e.password == self.password);
+        named.or_else(unnamed).copied()
     }
 
     fn status(&self, vault: &Vault) -> (Status, Option<String>) {
         match self.find(vault) {
+            Some(e) if e.username.is_empty() && !self.username.is_empty() => {
+                (Status::Changed, Some(e.title.clone()))
+            }
             Some(e) if e.password == self.password => (Status::Known, None),
             Some(e) => (Status::Changed, Some(e.title.clone())),
             None => (Status::New, None),
@@ -228,6 +235,28 @@ impl Veyl {
                 Some(_) => Reply::error("That login is for a different site"),
                 None => Reply::error("That entry is no longer there"),
             },
+            Request::Code { id, url } => match open.vault.get(id) {
+                Some(e) if site_matches(&e.url, &url) => {
+                    match veyl_core::totp::Totp::parse(e.totp.expose()) {
+                        Ok(totp) => {
+                            let code = totp.now();
+                            self.say(format!("Filled the 2FA code for {}", e.title));
+                            self.last_active = SystemTime::now();
+                            Reply::Code { code: code.digits, seconds_left: code.seconds_left }
+                        }
+                        Err(_) => Reply::error("That entry has no 2FA key"),
+                    }
+                }
+                Some(_) => Reply::error("That login is for a different site"),
+                None => Reply::error("That entry is no longer there"),
+            },
+            Request::Generate => match open.generator.fresh() {
+                Ok(password) => {
+                    let info = open.vault.info();
+                    Reply::Generated { password, profile: info.id, name: info.name }
+                }
+                Err(e) => Reply::error(e.to_string()),
+            },
             Request::Copy { id, what } => {
                 self.last_active = SystemTime::now();
                 let copied = match (what, open.vault.get(id)) {
@@ -329,8 +358,14 @@ impl Veyl {
         let existing = login.find(&open.vault).map(|e| (e.id(), e.title.clone()));
         let (done, name, verb) = match existing {
             Some((id, title)) => {
-                let password = login.password;
-                (open.vault.update(id, |e| e.password = password).map(|()| id), title, "Updated")
+                let (password, username) = (login.password, login.username);
+                let done = open.vault.update(id, |e| {
+                    e.password = password;
+                    if e.username.is_empty() {
+                        e.username = username;
+                    }
+                });
+                (done.map(|()| id), title, "Updated")
             }
             None => {
                 let made = Entry::try_new(login.name.as_str()).and_then(|mut e| {
@@ -431,5 +466,37 @@ fn item(e: &Entry) -> Item {
         username: e.username.clone(),
         site: e.url.clone(),
         used_at: e.last_used_at(),
+        totp: !e.totp.is_empty(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use veyl_core::{KdfParams, VaultDir};
+
+    /// A suggested password is saved before the username is typed. Sending the
+    /// form then fills the username in, instead of adding the login twice.
+    #[test]
+    fn a_suggested_password_gets_its_username_later() {
+        let files = tempfile::tempdir().unwrap();
+        let dir = VaultDir::open_with_kdf(files.path(), KdfParams::MINIMUM).unwrap();
+        let mut vault =
+            dir.create("Sample", Color::new(1, 2, 3), &Secret::new("sample password")).unwrap();
+        let pw = || Secret::new("suggested-SAMPLE-pw");
+        let profile = vault.info().id;
+        let url = "https://shop.example/signup".to_owned();
+        let early = NewLogin::new(profile, url.clone(), "", pw()).unwrap();
+        assert_eq!(early.status(&vault).0, Status::New);
+        let mut e = Entry::try_new(early.name.as_str()).unwrap();
+        e.password = early.password.clone();
+        e.url = early.site.clone();
+        let id = vault.add(e).unwrap();
+
+        let sent = NewLogin::new(profile, url.clone(), "sam@example.test", pw()).unwrap();
+        assert_eq!(sent.find(&vault).map(Entry::id), Some(id));
+        assert_eq!(sent.status(&vault).0, Status::Changed);
+        let other = NewLogin::new(profile, url, "sam@example.test", Secret::new("other")).unwrap();
+        assert_eq!(other.status(&vault).0, Status::New, "only with the same password");
     }
 }

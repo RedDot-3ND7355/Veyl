@@ -12,6 +12,7 @@ use zeroize::Zeroizing;
 use crate::Secret;
 
 /// One password's hash, split into what is sent and what stays here.
+#[derive(PartialEq, Eq)]
 pub struct Lookup {
     prefix: String,
     suffix: Zeroizing<String>,

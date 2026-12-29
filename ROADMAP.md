@@ -23,16 +23,16 @@ Veyl.** Reaching 1.0 does not change that.
   - [x] Remind people to delete the file afterwards, as it is not encrypted
 - [x] **Export**, after asking for the master password and warning that the file is not
       encrypted
-- [ ] **2FA codes** (TOTP)
-  - [ ] Add one from a setup key or an `otpauth://` link
-  - [ ] Show the code with its countdown, copy it, and fill it from the extension
-  - [ ] Say plainly that keeping codes beside passwords is handy but less safe than a
+- [x] **2FA codes** (TOTP)
+  - [x] Add one from a setup key or an `otpauth://` link
+  - [x] Show the code with its countdown, copy it, and fill it from the extension
+  - [x] Say plainly that keeping codes beside passwords is handy but less safe than a
         separate device
-- [ ] **Generator in the browser**: suggest a strong password on sign-up forms and save it
-- [ ] **Passphrases** made of words, for passwords that have to be typed
-- [ ] **Breached password check**
-  - [ ] Off until turned on, as it is the one feature that goes online
-  - [ ] Sends only the first few characters of a password's hash, never the password
+- [x] **Generator in the browser**: suggest a strong password on sign-up forms and save it
+- [x] **Passphrases** made of words, for passwords that have to be typed
+- [x] **Breached password check**
+  - [x] Off until turned on, as it is the one feature that goes online
+  - [x] Sends only the first few characters of a password's hash, never the password
 
 ## 1.0: ready to share
 

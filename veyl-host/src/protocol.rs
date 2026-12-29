@@ -22,6 +22,11 @@ pub enum Request {
     },
     /// The login itself. Refused unless the entry belongs to `url`.
     Login { id: Id, url: String },
+    /// The current 2FA code of an entry. Refused unless it belongs to `url`.
+    Code { id: Id, url: String },
+    /// A new password, made as the app's generator is set, for a sign-up or
+    /// change-password form.
+    Generate,
     /// Has the app copy a value, so that it never enters the browser.
     Copy { id: Id, what: Field },
     /// Whether a login that was just typed is worth saving.
@@ -52,6 +57,16 @@ pub enum Reply {
     Login {
         username: Secret,
         password: Secret,
+    },
+    Code {
+        code: Secret,
+        seconds_left: u64,
+    },
+    /// A new password, and the open profile that it would be saved in.
+    Generated {
+        password: Secret,
+        profile: Id,
+        name: String,
     },
     Done,
     Check {
@@ -113,6 +128,9 @@ pub struct Item {
     /// Unix seconds.
     #[serde(default)]
     pub used_at: Option<u64>,
+    /// Whether it has a 2FA key, so the page can offer its codes.
+    #[serde(default)]
+    pub totp: bool,
 }
 
 /// `None` at a clean end of input.

@@ -3,7 +3,7 @@
 use eframe::egui::{
     vec2, Align2, Id, Label, RichText, ScrollArea, Sense, Slider, Stroke, StrokeKind, Ui,
 };
-use veyl_core::{strength, CustomField, Entry, PasswordRules, Secret};
+use veyl_core::{strength, totp::Totp, CustomField, Entry, PassphraseRules, PasswordRules, Secret};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::{
@@ -40,6 +40,18 @@ impl Panel {
         Self::Edit(Box::default())
     }
 
+    #[cfg(test)]
+    pub fn edit(e: &Entry) -> Self {
+        Self::Edit(Box::new(Draft::of(e)))
+    }
+
+    #[cfg(test)]
+    pub fn set_totp(&mut self, text: &str) {
+        if let Self::Edit(d) = self {
+            d.totp = text.into();
+        }
+    }
+
     /// True while leaving would throw away something typed.
     pub fn has_unsaved(&self) -> bool {
         matches!(self, Self::Edit(d) if d.touched)
@@ -64,6 +76,8 @@ pub struct Draft {
     tags: String,
     password: String,
     notes: String,
+    /// The 2FA setup key or otpauth link, as pasted.
+    totp: String,
     custom: Vec<(String, String, bool)>,
     reveal: bool,
     generating: bool,
@@ -83,6 +97,7 @@ impl Draft {
         d.tags = e.tags.join(", ");
         d.password = e.password.expose().into();
         d.notes = e.notes.expose().into();
+        d.totp = e.totp.expose().into();
         d.custom = e
             .custom_fields
             .iter()
@@ -97,6 +112,7 @@ impl Draft {
         e.url = self.url.trim().into();
         e.password = secret(&self.password);
         e.notes = secret(&self.notes);
+        e.totp = secret(self.totp.trim());
         let mut tags = Vec::new();
         for tag in self.tags.split(',').map(|t| t.trim().trim_start_matches('#').to_lowercase()) {
             if !tag.is_empty() && !tags.contains(&tag) {
@@ -119,15 +135,32 @@ impl Draft {
 
 #[derive(Default)]
 pub struct Generator {
+    words: bool,
     rules: PasswordRules,
+    phrase: PassphraseRules,
     password: Secret,
 }
 
 impl Generator {
+    #[cfg(test)]
+    pub fn words_mode(&mut self) -> &mut bool {
+        &mut self.words
+    }
+
+    /// A new password with the rules last chosen, for the browser.
+    pub fn fresh(&self) -> veyl_core::Result<Secret> {
+        if self.words {
+            self.phrase.generate()
+        } else {
+            self.rules.generate()
+        }
+    }
+
     /// True when the button was pressed; the password is in `self.password`.
     fn show(&mut self, ui: &mut Ui, use_label: &str) -> bool {
         let mut again = self.password.is_empty();
         let mut used = false;
+        again |= widgets::segments(ui, &mut self.words, &[(false, "Characters"), (true, "Words")]);
         let edge = Stroke::new(1.0, fade(VIOLET, 0.7));
         eframe::egui::Frame::NONE
             .fill(fade(VIOLET, 0.13))
@@ -141,42 +174,81 @@ impl Generator {
                     ui.allocate_exact_size(vec2(ui.available_width(), 74.0), Sense::hover());
                 ui.put(rect, Label::new(words).wrap_mode(eframe::egui::TextWrapMode::Wrap));
                 widgets::meter(ui, strength(&self.password));
-                let mut length = self.rules.length;
-                widgets::text(ui, format!("Length: {length}"), body(15.0), TEXT);
-                ui.spacing_mut().slider_width = ui.available_width();
-                let bar = Slider::new(&mut length, PasswordRules::LENGTHS)
-                    .show_value(false)
-                    .trailing_fill(true);
                 ui.visuals_mut().selection.bg_fill = accent(ui.ctx());
-                ui.add(bar).accessible_name("Password length");
-                if length != self.rules.length {
-                    self.rules.length = length;
-                    again = true;
-                }
-                let before = self.rules;
-                let r = &mut self.rules;
-                ui.columns(2, |c| {
-                    checkbox(&mut c[0], &mut r.upper, "A to Z");
-                    checkbox(&mut c[1], &mut r.lower, "a to z");
-                    checkbox(&mut c[0], &mut r.digits, "Numbers");
-                    checkbox(&mut c[1], &mut r.symbols, "Symbols");
-                });
-                if !(r.upper || r.lower || r.digits || r.symbols) {
-                    *r = before;
-                }
-                again |= *r != before;
+                again |= if self.words { self.phrase_rules(ui) } else { self.password_rules(ui) };
                 let (more, take) =
                     button_pair(ui, ("Try another", Kind::Plain), (use_label, Kind::Primary));
                 again |= more;
                 used = take;
             });
+        if self.words {
+            widgets::text(
+                ui,
+                "Words come from the EFF's list of 7,776 easy-to-type words.",
+                body(13.5),
+                DIM,
+            );
+        }
         if again {
-            if let Ok(password) = self.rules.generate() {
+            let made = if self.words { self.phrase.generate() } else { self.rules.generate() };
+            if let Ok(password) = made {
                 self.password = password;
             }
             ui.ctx().request_repaint();
         }
         used
+    }
+
+    /// The controls for random characters. True when they changed.
+    fn password_rules(&mut self, ui: &mut Ui) -> bool {
+        let mut length = self.rules.length;
+        widgets::text(ui, format!("Length: {length}"), body(15.0), TEXT);
+        ui.spacing_mut().slider_width = ui.available_width();
+        let bar =
+            Slider::new(&mut length, PasswordRules::LENGTHS).show_value(false).trailing_fill(true);
+        ui.add(bar).accessible_name("Password length");
+        let mut changed = length != self.rules.length;
+        self.rules.length = length;
+        let before = self.rules;
+        let r = &mut self.rules;
+        ui.columns(2, |c| {
+            checkbox(&mut c[0], &mut r.upper, "A to Z");
+            checkbox(&mut c[1], &mut r.lower, "a to z");
+            checkbox(&mut c[0], &mut r.digits, "Numbers");
+            checkbox(&mut c[1], &mut r.symbols, "Symbols");
+        });
+        if !(r.upper || r.lower || r.digits || r.symbols) {
+            *r = before;
+        }
+        changed |= *r != before;
+        changed
+    }
+
+    /// The controls for passphrases. True when they changed.
+    fn phrase_rules(&mut self, ui: &mut Ui) -> bool {
+        let before = self.phrase;
+        let r = &mut self.phrase;
+        // A random letter or digit carries about 5.95 bits.
+        let bits = r.bits();
+        let like = (bits / 62f64.log2()).floor();
+        let about = format!("{bits:.0} bits: as strong as {like} random letters and numbers.");
+        widgets::text(ui, about, body(14.0), SOFT);
+        widgets::text(ui, format!("Words: {}", r.words), body(15.0), TEXT);
+        ui.spacing_mut().slider_width = ui.available_width();
+        let bar =
+            Slider::new(&mut r.words, PassphraseRules::WORDS).show_value(false).trailing_fill(true);
+        ui.add(bar).accessible_name("Number of words");
+        widgets::text(ui, "Between words", body(14.0), SOFT);
+        widgets::segments(
+            ui,
+            &mut r.separator,
+            &[('-', "-"), (' ', "Space"), ('.', "."), ('_', "_")],
+        );
+        ui.columns(2, |c| {
+            checkbox(&mut c[0], &mut r.capitals, "Capitals");
+            checkbox(&mut c[1], &mut r.digit, "A number");
+        });
+        *r != before
     }
 }
 
@@ -270,10 +342,21 @@ impl Veyl {
         };
     }
 
+    /// As the Save button does.
+    #[cfg(test)]
+    pub fn save_panel(&mut self, open: &mut Open) {
+        let panel = std::mem::take(&mut open.panel);
+        open.panel = self.save_draft(open, panel);
+    }
+
     fn save_draft(&mut self, open: &mut Open, panel: Panel) -> Panel {
         let Panel::Edit(mut draft) = panel else { return panel };
         if draft.title.trim().is_empty() {
             draft.error = "Give it a name first.".into();
+            return Panel::Edit(draft);
+        }
+        if let Err(e) = totp_of(&draft.totp) {
+            draft.error = e;
             return Panel::Edit(draft);
         }
         let done = match draft.id {
@@ -302,6 +385,62 @@ impl Veyl {
             }
         }
     }
+}
+
+/// The key typed in the editor: `None` when empty, or why it can't be used.
+fn totp_of(text: &str) -> Result<Option<Totp>, String> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    Totp::parse(text).map(Some).map_err(|e| {
+        let e = e.to_string();
+        let mut first = e.chars();
+        first.next().map_or(e.clone(), |c| format!("{}{}.", c.to_uppercase(), first.as_str()))
+    })
+}
+
+/// Adding or changing the 2FA key. True when it was edited.
+fn totp_section(ui: &mut Ui, key: Id, text: &mut String) -> bool {
+    let tint = accent(ui.ctx());
+    eframe::egui::Frame::NONE
+        .fill(fade(tint, 0.07))
+        .stroke(Stroke::new(1.0, fade(tint, 0.35)))
+        .corner_radius(16)
+        .inner_margin(14)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            widgets::text(ui, "2FA codes", title(16.0), TEXT);
+            widgets::text(
+                ui,
+                "When the site shows a QR code, choose \"Can't scan it?\" there and paste the \
+                 setup key it gives, or an otpauth:// link.",
+                body(14.0),
+                SOFT,
+            );
+            let field = Field {
+                label: "Setup key",
+                hint: "Paste it here",
+                mono: true,
+                ..Default::default()
+            };
+            let changed = field.show(ui, key, text).changed();
+            match totp_of(text) {
+                Ok(None) => {}
+                Ok(Some(totp)) => {
+                    let code = totp.now();
+                    let line = format!(
+                        "Works. The code now is {}: type it on the site to finish.",
+                        spaced(code.digits.expose())
+                    );
+                    widgets::text(ui, line, body(14.0), GOOD);
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(1000));
+                }
+                Err(e) => drop(widgets::text(ui, e, body(14.0), WARN)),
+            }
+            widgets::text(ui, TOTP_WARNING, body(13.5), DIM);
+            changed
+        })
+        .inner
 }
 
 /// One value in a box, with its buttons. Returns (copy, reveal) clicks.
@@ -349,6 +488,73 @@ fn value_box(
     (copy, reveal)
 }
 
+/// Said wherever 2FA codes are shown or added.
+const TOTP_WARNING: &str = "Handy, but less safe than codes on a separate device: anyone who \
+     opens this vault has both the password and the code.";
+
+/// "482 913" reads more easily than "482913".
+fn spaced(digits: &str) -> String {
+    let half = digits.len().div_ceil(2);
+    format!("{} {}", &digits[..half], &digits[half..])
+}
+
+/// The current 2FA code with a countdown ring. True when copy was clicked.
+fn totp_box(ui: &mut Ui, key: Id, totp: &Totp) -> bool {
+    let code = totp.now();
+    let shown = spaced(code.digits.expose());
+    let width = ui.available_width();
+    let (rect, r) = ui.allocate_exact_size(vec2(width, 74.0), Sense::hover());
+    let left = code.seconds_left;
+    r.widget_info(|| {
+        eframe::egui::WidgetInfo::labeled(
+            eframe::egui::Role::Label,
+            true,
+            format!("2FA code: {shown}, {left} seconds left"),
+        )
+    });
+    let tint = accent(ui.ctx());
+    let p = ui.painter();
+    p.rect(rect, 14.0, fade(tint, 0.1), Stroke::new(1.0, fade(tint, 0.55)), StrokeKind::Inside);
+    let center = rect.left_center() + vec2(14.0 + 24.0, 0.0);
+    p.circle_stroke(center, 20.0, Stroke::new(5.0, LINE));
+    let part = left as f32 / code.period as f32;
+    let steps = 48;
+    let points: Vec<_> = (0..=steps)
+        .map(|i| {
+            let a = -std::f32::consts::FRAC_PI_2
+                + std::f32::consts::TAU * part * i as f32 / steps as f32;
+            center + 20.0 * vec2(a.cos(), a.sin())
+        })
+        .collect();
+    p.add(eframe::egui::Shape::line(points, Stroke::new(5.0, tint)));
+    p.text(center, Align2::CENTER_CENTER, left.to_string(), body(14.0), TEXT);
+    let x = center.x + 38.0;
+    p.text(eframe::egui::pos2(x, rect.top() + 12.0), Align2::LEFT_TOP, "2FA code", body(14.0), DIM);
+    p.text(eframe::egui::pos2(x, rect.top() + 30.0), Align2::LEFT_TOP, &shown, title(27.0), TEXT);
+    let spot = eframe::egui::Rect::from_center_size(
+        rect.right_center() - vec2(26.0, 0.0),
+        vec2(38.0, 38.0),
+    );
+    let copy =
+        icon_button_at(ui, spot, key.with("copy"), Icon::Copy, "Copy 2FA code", SOFT).clicked();
+    // Wake up when the countdown ticks.
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(1000));
+    copy
+}
+
+/// 3861 as "3,861".
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn toggle(shown: &mut Vec<usize>, i: usize) {
     match shown.iter().position(|n| *n == i) {
         Some(at) => drop(shown.remove(at)),
@@ -386,6 +592,12 @@ fn view_entry(
             }
         }
     }
+    if let Ok(totp) = Totp::parse(e.totp.expose()) {
+        if totp_box(ui, key.with("totp"), &totp) {
+            act = Some(Act::Copy("2FA code".into(), totp.now().digits));
+        }
+        widgets::text(ui, TOTP_WARNING, body(14.0), DIM);
+    }
     for (i, f) in e.custom_fields.iter().enumerate() {
         let masked = f.hidden.then(|| !shown.contains(&i));
         let (copy, flip) = value_box(ui, key.with(i), &f.label, f.value.expose(), masked, false);
@@ -400,6 +612,15 @@ fn view_entry(
     widgets::meter(ui, open.health.strength(id));
     let (status, color) = open.status(id);
     widgets::text(ui, status, body(15.0), color);
+    let times = open.health.times_breached(id);
+    if times > 0 {
+        let seen = if times == 1 { "once".into() } else { format!("{} times", thousands(times)) };
+        let line = format!(
+            "This password was seen {seen} in leaks from hacked sites. Change it on the site, \
+             then here."
+        );
+        widgets::text(ui, line, body(14.0), SOFT);
+    }
     if !e.notes.is_empty() {
         widgets::text(ui, "Notes", body(14.0), DIM);
         let notes = RichText::new(e.notes.expose()).font(body(15.5));
@@ -476,6 +697,7 @@ fn edit_entry(ui: &mut Ui, d: &mut Draft, generator: &mut Generator) -> Option<A
         generator.password = Secret::default();
     }
 
+    touched |= totp_section(ui, key.with("totp"), &mut d.totp);
     touched |= field("Website", "site.example").show(ui, key.with("url"), &mut d.url).changed();
     touched |= field("Tags", "work, email").show(ui, key.with("tags"), &mut d.tags).changed();
     touched |=

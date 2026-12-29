@@ -142,11 +142,65 @@ globalThis.veylForm ??= (() => {
     return { username: nameFor(shown, typed[0])?.value || kept?.value || "", password: secret.value };
   }
 
+  /** Password fields that ask for a new password: sign-up and change-password forms. */
+  function newSecrets(shown = inputs().filter(usable)) {
+    const all = shown.filter((el) => el.type === "password" && !isCode(el));
+    const marked = all.filter(isNew);
+    if (marked.length) return marked;
+    const found = [];
+    for (const form of new Set(all.map((el) => el.form))) {
+      let group = all.filter((el) => el.form === form);
+      if (group.length < 2) continue;
+      group = group.filter((el) => !hint(el).includes("current-password"));
+      // Current, new, and new again: the first is the one the person has.
+      if (group.length === 3 && !group.some((el) => hint(el))) group = group.slice(1);
+      if (group.length >= 2) found.push(...group);
+    }
+    return found;
+  }
+
+  /** Boxes for a 2FA code. Several one-character boxes count as one code. */
+  function codeFields(shown = inputs().filter(usable)) {
+    const about = (el) => `${el.name} ${el.id} ${el.getAttribute("aria-label") ?? ""} ${el.placeholder}`;
+    return shown.filter(
+      (el) =>
+        ["text", "tel", "number"].includes(el.type) &&
+        (isCode(el) || /otp|totp|2fa|mfa|one.?time|security.?code|verification|auth.?code/i.test(about(el))) &&
+        !/search|captcha|coupon|promo|zip|postal/i.test(about(el)),
+    );
+  }
+
+  /** Fills every new-password box in the form of the chosen field. Returns the username there. */
+  function fillNew(password) {
+    const shown = inputs().filter(usable);
+    const all = newSecrets(shown);
+    const field = chosen?.isConnected && all.includes(chosen) ? chosen : all[0];
+    chosen = null;
+    if (!field) return null;
+    const boxes = all.filter((el) => el.form === field.form);
+    boxes.forEach((el) => put(el, password));
+    const name = nameFor(shown, boxes[0]) ?? nameAlone(shown);
+    const kept = inputs().find((el) => hint(el).includes("username") && el.value);
+    return { username: name?.value || kept?.value || "" };
+  }
+
+  /** Puts a 2FA code in, spread over one-character boxes if the site uses those. */
+  function fillCode(code) {
+    const all = codeFields();
+    const field = chosen?.isConnected && all.includes(chosen) ? chosen : all[0];
+    chosen = null;
+    if (!field || !code) return false;
+    if (field.maxLength !== 1) return put(field, code);
+    const boxes = all.filter((el) => el.maxLength === 1 && el.form === field.form);
+    [...code].forEach((digit, i) => put(boxes[i], digit));
+    return boxes.length >= code.length;
+  }
+
   const asksForPassword = () => inputs().some((el) => el.type === "password" && usable(el));
 
   const choose = (el) => {
     chosen = el;
   };
 
-  return { fill, read, asksForPassword, loginFields, choose };
+  return { fill, fillNew, fillCode, read, asksForPassword, loginFields, newSecrets, codeFields, choose };
 })();

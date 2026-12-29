@@ -123,15 +123,22 @@ async function fromPage(message, { tab, url }) {
 }
 
 /**
- * From suggest.js: the page has a login form. Counts the logins for it, and
- * says whether there is anything to show there, but not what.
+ * From suggest.js: the page has a login, sign-up or 2FA form. Counts the logins
+ * for it, and says whether there is anything to show there, but not what.
+ *
+ *   show: worth a list on login fields      rows: logins for the site
+ *   codes: of those, ones with 2FA codes    reachable: the app can answer, or be opened
+ *   open: a vault is open and lets this browser in
  */
 async function count({ tab, url }) {
-  if (!(await switches()).show) return { show: false, rows: 0 };
+  if (!(await switches()).show) return { show: false, rows: 0, codes: 0, reachable: false, open: false };
   const reply = await ask({ type: "list", url });
-  const rows = reply.type === "list" ? reply.matches.length : 0;
+  const open = reply.type === "list";
+  const rows = open ? reply.matches.length : 0;
+  const codes = open ? reply.matches.filter((m) => m.totp).length : 0;
   if (!(await held(tab.id))?.offer) await badge(tab.id, rows ? String(rows) : "");
-  return { show: rows > 0 || ["approve", "locked", "not_running"].includes(reply.type), rows };
+  const reachable = open || ["approve", "locked", "not_running"].includes(reply.type);
+  return { show: rows > 0 || (reachable && !open), rows, codes, reachable, open };
 }
 
 /** What the popup may know. The password itself stays here. */

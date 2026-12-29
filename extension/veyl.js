@@ -64,6 +64,22 @@ export async function fill(page, id) {
   }
 }
 
+/** Fetches the current 2FA code of one entry and fills it in. Resolves to "" or what went wrong. */
+export async function fillCode(page, id) {
+  const reply = await ask({ type: "code", id, url: page.url });
+  if (reply.type !== "code") return explain(reply);
+  try {
+    const done = await inPage(page, (c) => globalThis.veylForm.fillCode(c), [reply.code]);
+    return done ? "" : "No box for the code found on this page";
+  } catch {
+    return "The page changed. Try again.";
+  }
+}
+
+/** Fills a new password in. Resolves to the username typed beside it, or null. */
+export const fillNew = (page, password) =>
+  inPage(page, (p) => globalThis.veylForm.fillNew(p), [password]).catch(() => null);
+
 export function explain(reply) {
   switch (reply.type) {
     case "locked":

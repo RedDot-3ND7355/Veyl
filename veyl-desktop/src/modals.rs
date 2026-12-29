@@ -60,6 +60,8 @@ pub enum Modal {
         file: std::path::PathBuf,
         done: veyl_core::transfer::Applied,
     },
+    /// Explains the breach check before it is turned on.
+    Breach,
     /// The master password, asked again before exporting.
     Export {
         password: Text,
@@ -268,6 +270,43 @@ impl Veyl {
                     }
                 } else if no {
                     self.refused.push(std::mem::take(program));
+                }
+                close = yes || no;
+            }
+            Modal::Breach => {
+                widgets::text(ui, "Turn on the breach check?", title(22.0), TEXT);
+                let about = "Veyl asks Have I Been Pwned's free Pwned Passwords service. Your \
+                             passwords never leave this computer:";
+                widgets::text(ui, about, body(15.0), SOFT);
+                eframe::egui::Frame::NONE
+                    .fill(WELL)
+                    .stroke(Stroke::new(1.0, LINE))
+                    .corner_radius(14)
+                    .inner_margin(14)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let line = "Each password becomes a fingerprint (SHA-1):";
+                        widgets::text(ui, line, body(14.0), DIM);
+                        let mut job = eframe::egui::text::LayoutJob::default();
+                        let sent = eframe::egui::TextFormat::simple(mono(15.0), accent(ui.ctx()));
+                        let kept = eframe::egui::TextFormat::simple(mono(15.0), DIM);
+                        job.append("5BAA6", 0.0, sent);
+                        job.append("1E4C9B93F3F0682250B6CF83…", 0.0, kept);
+                        ui.label(job);
+                        let line = "Only the first 5 characters are sent, shared by about a \
+                                    million other passwords. The match is found here.";
+                        widgets::text(ui, line, body(14.0), SOFT);
+                    });
+                let about = "The service sees your IP address and when you check, like any \
+                             website. Passwords are checked each time the vault opens and when \
+                             one changes. Turn it off any time.";
+                widgets::text(ui, about, body(13.5), DIM);
+                let (no, yes) =
+                    button_pair(ui, ("Keep it off", Kind::Plain), ("Turn on", Kind::Primary));
+                if yes {
+                    self.settings.breach_check = true;
+                    self.save_settings();
+                    self.say("Checking your passwords");
                 }
                 close = yes || no;
             }

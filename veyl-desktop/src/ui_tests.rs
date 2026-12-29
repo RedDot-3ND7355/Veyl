@@ -134,6 +134,14 @@ fn every_control_has_a_name() {
         assert!(has(&r.settle("a new entry"), "Name"));
         r.open().panel = Panel::Generator;
         assert!(has(&r.settle("the generator"), "Password length"));
+        let words = r.open().generator.words_mode();
+        *words = true;
+        assert!(has(&r.settle("the generator, words"), "Number of words"));
+        let fern = r.open().vault.entries().iter().find(|e| e.title == "Fernmail").unwrap().id();
+        r.open().panel = Panel::view(fern);
+        assert!(has(&r.settle("an entry with 2FA"), "Copy 2FA code"));
+        r.open().panel = Panel::edit(r.open().vault.get(fern).unwrap());
+        assert!(has(&r.settle("editing an entry with 2FA"), "Setup key"));
 
         for modal in [
             Modal::Switcher,
@@ -151,6 +159,7 @@ fn every_control_has_a_name() {
                 done: veyl_core::transfer::Applied { added: 3, updated: 1 },
             },
             Modal::export(String::new()),
+            Modal::Breach,
         ] {
             r.open().modal = Some(modal);
             assert!(!r.settle("a pop-up").is_empty());
@@ -278,4 +287,25 @@ fn locks_along_with_the_system() {
     r.app.system_locked();
     r.settle("the lock screen");
     assert!(matches!(r.app.screen, Screen::Lock(_)));
+}
+
+/// A 2FA key typed in the editor is checked, saved, and its code copied.
+#[test]
+fn adding_a_2fa_key() {
+    let mut r = Robot::new((1240.0, 800.0));
+    r.app.start_demo();
+    r.wait();
+    r.settle("the vault");
+    let id = r.open().vault.entries()[0].id();
+    let entry = r.open().vault.get(id).unwrap().clone();
+    r.open().panel = Panel::edit(&entry);
+    r.settle("editing");
+    r.open().panel.set_totp("not a key!");
+    with_open(&mut r, |app, open| app.save_panel(open));
+    assert!(r.open().vault.get(id).unwrap().totp.is_empty(), "a bad key is refused");
+
+    r.open().panel.set_totp("otpauth://totp/Sample:sam?secret=JBSWY3DPEHPK3PXP&issuer=Sample");
+    with_open(&mut r, |app, open| app.save_panel(open));
+    assert!(!r.open().vault.get(id).unwrap().totp.is_empty());
+    assert!(has(&r.settle("the entry"), "Copy 2FA code"));
 }

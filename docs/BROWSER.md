@@ -53,6 +53,19 @@ for access to websites, because Veyl has to notice login forms.
 If the browser's own password list appears as well, turn that off in the browser's
 password settings.
 
+## New passwords and 2FA codes
+
+These come with **Show logins on login forms** too.
+
+- **On a sign-up or change-password form**, Veyl's mark appears in the new-password
+  boxes. Its list suggests a password, made with the generator's settings in the app.
+  **Try another** makes a new one. Choose it, and Veyl fills both boxes and saves the
+  login in the open profile right away, so it is kept even if the site fails. The
+  username is added when you send the form, if it wasn't typed yet.
+- **When a site asks for a 2FA code**, the list shows your logins for that site that
+  have a 2FA key. Choose one and its current code is filled in, also into sites that
+  use one box per digit.
+
 ## Be asked about new logins
 
 Turn on **Offer to save new logins** at the bottom of the popup. The browser asks

@@ -28,6 +28,7 @@ ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-colum
 .words b, .words small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 b { font-weight: 600; }
 small { font-size: 14px; color: #b9c7dd; }
+.secret { font: 600 15px ui-monospace, Consolas, monospace; }
 .do { color: var(--a); font-weight: 600; font-size: 14px; visibility: hidden; }
 .row:hover .do, .row:focus-visible .do { visibility: visible; }
 footer { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-left: 6px; font-size: 14px; color: #c6d3e8; }

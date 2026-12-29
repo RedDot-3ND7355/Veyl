@@ -11,6 +11,7 @@ mod icons;
 mod import;
 mod lock;
 mod modals;
+mod pwned;
 mod restore;
 mod settings;
 mod setup;

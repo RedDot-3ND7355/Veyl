@@ -156,7 +156,7 @@ function showOffer(offer) {
           ? "The old password is kept in the entry, in case you need it."
           : "";
     $("offer-note").hidden = !$("offer-note").textContent;
-    $("offer-save").textContent = stopped ? "Open Veyl" : changed && p === pick ? "Update password" : "Save login";
+    $("offer-save").textContent = stopped ? "Open Veyl" : changed && p === pick ? "Update login" : "Save login";
   }
   explainChoice();
 

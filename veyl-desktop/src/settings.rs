@@ -27,6 +27,8 @@ pub struct Settings {
     pub lock_with_system: bool,
     /// Where a second copy of each backup goes.
     pub backup_folder: Option<PathBuf>,
+    /// Look for passwords in known breaches. The one thing that goes online.
+    pub breach_check: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +60,7 @@ impl Default for Settings {
             private_window: false,
             lock_with_system: true,
             backup_folder: None,
+            breach_check: false,
         }
     }
 }

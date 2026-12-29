@@ -31,6 +31,9 @@ pub fn strength(password: &Secret) -> (Strength, f32) {
 pub struct Health {
     strengths: HashMap<Id, (Strength, f32)>,
     reused: Vec<Id>,
+    /// Times seen in breaches, for each entry checked since its password
+    /// last changed. Filled by the app, which does the network part.
+    breached: HashMap<Id, u64>,
 }
 
 impl Health {
@@ -49,6 +52,8 @@ impl Health {
             Some(entry) => self.strengths.insert(changed, strength(&entry.password)),
             None => self.strengths.remove(&changed),
         };
+        // The password may be new: check it again.
+        self.breached.remove(&changed);
         self.find_reuse(entries);
     }
 
@@ -70,7 +75,27 @@ impl Health {
     }
 
     pub fn needs_attention(&self, id: Id) -> bool {
-        self.strength(id).0 == Strength::Weak || self.is_reused(id)
+        self.strength(id).0 == Strength::Weak || self.is_reused(id) || self.times_breached(id) > 0
+    }
+
+    /// Records a breach check of `id`'s current password.
+    pub fn set_breached(&mut self, id: Id, times: u64) {
+        self.breached.insert(id, times);
+    }
+
+    /// Whether `id`'s current password was checked for breaches.
+    pub fn breach_checked(&self, id: Id) -> bool {
+        self.breached.contains_key(&id)
+    }
+
+    /// How often `id`'s password was seen in breaches; 0 if not checked.
+    pub fn times_breached(&self, id: Id) -> u64 {
+        self.breached.get(&id).copied().unwrap_or(0)
+    }
+
+    /// Forgets every breach result, as when the check is turned off.
+    pub fn forget_breaches(&mut self) {
+        self.breached.clear();
     }
 }
 
@@ -102,5 +127,25 @@ mod tests {
         health.update(&all, ids[0]);
         assert!(!health.is_reused(ids[1]));
         assert!(!health.needs_attention(ids[0]));
+    }
+
+    #[test]
+    fn breaches_are_forgotten_when_the_password_changes() {
+        let mut e = Entry::new("x");
+        e.password = Secret::new("Wc8$hTn5^bJq3*Yv6");
+        let id = e.id;
+        let mut all = vec![e];
+        let mut health = Health::check(&all);
+        assert!(!health.breach_checked(id) && !health.needs_attention(id));
+        health.set_breached(id, 3861);
+        assert!(health.needs_attention(id));
+        assert_eq!(health.times_breached(id), 3861);
+        all[0].password = Secret::new("tQ7#vLm2!xRz9&Kd4pWs");
+        health.update(&all, id);
+        assert!(!health.breach_checked(id) && !health.needs_attention(id));
+        health.set_breached(id, 0);
+        assert!(health.breach_checked(id) && !health.needs_attention(id));
+        health.forget_breaches();
+        assert!(!health.breach_checked(id));
     }
 }

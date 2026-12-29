@@ -52,6 +52,8 @@ pub struct Open {
     focus_search: bool,
     /// The file being imported, while [`View::Import`] shows it.
     pub review: Option<Box<crate::import::Review>>,
+    /// Breach checks under way, while that setting is on.
+    pub breaches: crate::pwned::Checks,
 }
 
 type VaultWork = Box<dyn FnOnce(&mut Open) -> Option<String> + Send>;
@@ -83,6 +85,7 @@ impl Open {
             empty_sure: false,
             focus_search: false,
             review: None,
+            breaches: Default::default(),
         }
     }
 
@@ -131,6 +134,9 @@ impl Open {
     }
 
     pub fn status(&self, id: EntryId) -> (&'static str, Color32) {
+        if self.health.times_breached(id) > 0 {
+            return ("Found in data breaches", DANGER);
+        }
         let (level, _) = self.health.strength(id);
         match (level, self.health.is_reused(id)) {
             (Strength::Weak, true) => ("Weak and reused", WARN),
@@ -173,6 +179,12 @@ impl Veyl {
     pub fn show_open(&mut self, ui: &mut Ui, mut open: Box<Open>) -> Screen {
         if open.modal.is_none() {
             self.shortcuts(ui, &mut open);
+        }
+        if self.settings.breach_check {
+            let open = &mut *open;
+            if let Some(problem) = open.breaches.poll(ui.ctx(), &open.vault, &mut open.health) {
+                self.say(problem);
+            }
         }
         let area = ui.available_rect_before_wrap().shrink(16.0);
         let side = Rect::from_min_size(area.min, vec2(244.0, area.height()));
@@ -753,6 +765,21 @@ impl Veyl {
             setting(ui, width, "Export", about, |ui| {
                 if button(ui, "Export to a CSV file…", Kind::Plain, None).clicked() {
                     open.modal = Some(Modal::export(String::new()));
+                }
+            });
+            let about = "Looks for your passwords in lists leaked by hacked websites. The only \
+                         feature that goes online, so it stays off until you turn it on.";
+            setting(ui, width, "Check for breached passwords", about, |ui| {
+                let mut on = self.settings.breach_check;
+                if segments(ui, &mut on, &[(true, "On"), (false, "Off")]) {
+                    if on {
+                        open.modal = Some(Modal::Breach);
+                    } else {
+                        self.settings.breach_check = false;
+                        open.breaches = Default::default();
+                        open.health.forget_breaches();
+                        self.save_settings();
+                    }
                 }
             });
             let mut browser = self.bridge.is_some();

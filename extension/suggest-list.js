@@ -1,6 +1,6 @@
 // The list under a login field. Shown in a frame inside a website, so it has to
 // expect that website to be hostile: see `reallySeen`.
-import { ask, explain, fill, pageIn } from "./veyl.js";
+import { ask, explain, fill, fillCode, fillNew, pageIn } from "./veyl.js";
 
 const $ = (id) => document.getElementById(id);
 const { id: tabId } = await chrome.tabs.getCurrent();
@@ -9,6 +9,10 @@ const tell = (message) =>
   chrome.tabs.sendMessage(tabId, message, { documentId: page.documentId }).catch(() => {});
 const TINTS = ["#ffcf70", "#7ce5b5", "#ff9ccf", "#8fc7ff"];
 let shown = "";
+/** What the field it opened from is for: "login", "new" or "code". */
+const kind = new URLSearchParams(location.search).get("kind") ?? "login";
+/** The suggested password, while kind is "new": { password, profile, name }. */
+let made = null;
 
 // ---- Not being tricked into a click ----
 //
@@ -64,41 +68,93 @@ function row(item, i, titled) {
   li.querySelector(".tile").style.color = TINTS[i % TINTS.length];
   li.querySelector("b").textContent = name;
   li.querySelector("small").textContent = [titled && item.title, used(item.used_at)].filter(Boolean).join(" · ");
+  if (kind === "code") li.querySelector("small").textContent = [titled && item.title, "2FA code"].filter(Boolean).join(" · ");
+  li.querySelector(".do").textContent = "Fill";
   li.firstElementChild.onclick = reallySeen(async () => {
-    const problem = await fill(page, item.id);
+    const problem = await (kind === "code" ? fillCode : fill)(page, item.id);
     if (problem) return say(problem);
     tell({ type: "close" });
   });
   return li;
 }
 
+/** The one row of a suggested password. */
+function suggestion() {
+  const li = $("row").content.cloneNode(true).firstElementChild;
+  li.querySelector(".tile").textContent = "✦";
+  li.querySelector(".tile").style.color = "#9a80ff";
+  li.querySelector("b").textContent = made.password;
+  li.querySelector("b").classList.add("secret");
+  li.querySelector("small").textContent = "Fills the password boxes and saves it";
+  li.querySelector(".do").textContent = "Use";
+  li.firstElementChild.onclick = reallySeen(async () => {
+    const { password, profile } = made;
+    const typed = await fillNew(page, password);
+    if (!typed) return say("No box for a new password found on this page");
+    // Saved now: if the site fails after creating the account, nothing is lost.
+    const reply = await ask({ type: "save", url: page.url, username: typed.username, password, profile });
+    if (reply.type !== "done") return say(explain(reply));
+    tell({ type: "close" });
+  });
+  return li;
+}
+
+async function suggest(again = false) {
+  if (made && !again) return;
+  const reply = await ask({ type: "generate" });
+  if (reply.type !== "generated") return shut(reply, false);
+  made = reply;
+  $("list").hidden = false;
+  $("shut").hidden = true;
+  $("problem").textContent = "";
+  $("heading").textContent = "Use a new password";
+  $("rows").replaceChildren(suggestion());
+  $("profile").textContent = `Saves to ${reply.name}`;
+  $("switch").textContent = "Try another";
+  $("all").hidden = false;
+  size();
+  if (document.hasFocus()) start();
+}
+
+/** Says why there is no list, with a button to the app. */
+function shut(reply, empty) {
+  $("list").hidden = true;
+  $("shut").hidden = false;
+  $("title").textContent = empty ? (kind === "code" ? "No 2FA code here" : "No login here") : explain(reply);
+  $("text").textContent = empty
+    ? kind === "code"
+      ? `No login for this site in ${reply.profile} has a 2FA key.`
+      : `Nothing saved for this site in ${reply.profile}.`
+    : reply.type === "approve"
+      ? `Choose Allow in Veyl to let ${reply.browser} in.`
+      : reply.type === "not_running"
+        ? "Open the app to see your logins."
+        : "Unlock the app to see your logins.";
+  $("open").textContent = empty ? "Switch profile" : ["approve", "not_running"].includes(reply.type) ? "Open Veyl" : "Unlock Veyl";
+  $("all").hidden = false;
+  size();
+  if (document.hasFocus()) start();
+}
+
 async function refresh() {
+  if (kind === "new") return suggest();
   const reply = await ask({ type: "list", url: page.url });
+  if (reply.type === "list" && kind === "code") reply.matches = reply.matches.filter((m) => m.totp);
   const text = JSON.stringify(reply);
   if (text === shown) return;
   shown = text;
   const open = reply.type === "list";
   // Unlocked, but nothing for this site in that profile.
   const empty = open && !reply.matches.length;
-  $("list").hidden = !open || empty;
-  $("shut").hidden = open && !empty;
   $("problem").textContent = "";
   if (open) document.documentElement.style.setProperty("--a", reply.color);
-  if (open && !empty) {
-    const titled = new Set(reply.matches.map((m) => m.title)).size > 1;
-    $("rows").replaceChildren(...reply.matches.map((m, i) => row(m, i, titled)));
-    $("profile").textContent = reply.profile;
-  } else {
-    $("title").textContent = empty ? "No login here" : explain(reply);
-    $("text").textContent = empty
-      ? `Nothing saved for this site in ${reply.profile}.`
-      : reply.type === "approve"
-        ? `Choose Allow in Veyl to let ${reply.browser} in.`
-        : reply.type === "not_running"
-        ? "Open the app to see your logins."
-        : "Unlock the app to see your logins.";
-    $("open").textContent = empty ? "Switch profile" : ["approve", "not_running"].includes(reply.type) ? "Open Veyl" : "Unlock Veyl";
-  }
+  if (!open || empty) return shut(reply, empty);
+  $("list").hidden = false;
+  $("shut").hidden = true;
+  if (kind === "code") $("heading").textContent = "Fill a 2FA code";
+  const titled = new Set(reply.matches.map((m) => m.title)).size > 1;
+  $("rows").replaceChildren(...reply.matches.map((m, i) => row(m, i, titled)));
+  $("profile").textContent = reply.profile;
   $("all").hidden = false;
   size();
   if (document.hasFocus()) start();
@@ -122,7 +178,7 @@ const toApp = reallySeen(async () => {
   const reply = await ask({ type: "open" });
   if (reply.type !== "done") say(explain(reply));
 });
-$("switch").onclick = toApp;
+$("switch").onclick = kind === "new" ? reallySeen(() => suggest(true)) : toApp;
 $("open").onclick = toApp;
 
 // Only ever straight inside the page that it fills.

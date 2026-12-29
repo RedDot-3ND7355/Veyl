@@ -63,6 +63,28 @@
   hidden custom field named "2FA key".
 - An export leaves out old passwords and the trash.
 
+## 2FA codes
+
+- The key is kept in the vault like a password, and a code is made only when one is
+  shown, copied or filled.
+- Keeping codes beside passwords is handy but makes them one factor: whoever opens the
+  vault has both. Veyl says so wherever codes are added or shown. For accounts that
+  matter most, keep codes on a separate device.
+- The extension gets a code only for an entry whose website matches the page, as with
+  passwords.
+
+## The breach check
+
+- Off until turned on in Settings, with a dialog that says what is sent. It is the only
+  feature that goes online, and the only network code is in `veyl-desktop/src/pwned.rs`.
+- Each password's SHA-1 hash is made on this computer. Only its first 5 characters go to
+  `api.pwnedpasswords.com`, over HTTPS, with padding asked for so that the size of the
+  answer gives nothing away either. The match is looked for here.
+- The service sees your IP address and when you check. Requests carry only "Veyl
+  password manager" as their program name.
+- Passwords are checked when a vault opens and when one changes. Results stay in memory,
+  and turning the check off forgets them.
+
 ## Windows Hello
 
 Hello holds a private key, in the security chip if the computer has one, and signs
@@ -142,7 +164,11 @@ data and one build, so it is evidence, not proof. It was not repeated on Windows
 - **It fills one exact document.** If the tab moves on in between, nothing is
   filled. Hidden fields are skipped, and forms are never submitted.
 - **A saved password enters the browser only when it is filled.** Lists hold names,
-  usernames and websites. Copying is done by the app.
+  usernames and websites, and whether an entry has a 2FA key. Copying is done by the app.
+- **Suggested passwords** are made by the app, with the generator's settings. Choosing
+  one fills the new-password boxes and saves the login in the open profile at once, so
+  it is not lost if the site fails afterwards. The username is added when the form is
+  sent, if it was not typed yet.
 - **The link is local.** A named pipe (a socket file outside Windows) with a
   random name, and a token in a file only your account can read. It is off until
   you turn it on.
@@ -157,6 +183,10 @@ filled into it.
   and keep everything once saved by this version.
 - Sample exports in the columns of Chrome, Edge, Firefox, Bitwarden, 1Password and
   KeePassXC, and Veyl's own export read back unchanged.
+- 2FA codes against the RFC 6238 test values.
+- Finding sign-up, change-password and 2FA code boxes, including codes split over six
+  boxes, in headless Chrome.
+- One real breach lookup, for "password", which was found.
 
 - Linux, with a real Secret Service keychain.
 - The Windows build under Wine, including its credential store, registry entries
