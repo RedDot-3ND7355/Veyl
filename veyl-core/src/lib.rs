@@ -35,6 +35,7 @@ mod profile;
 mod recovery;
 mod secret;
 mod site;
+pub mod transfer;
 mod vault;
 
 pub use backup::Backup;
@@ -55,9 +56,11 @@ pub(crate) fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Reads any bytes as a vault, both sealed and as if already decrypted.
+/// Reads any bytes as a vault, both sealed and as if already decrypted, and as
+/// a file to import.
 #[cfg(feature = "fuzzing")]
 pub fn fuzz_read(bytes: &[u8]) {
     let _ = format::VaultFile::parse(bytes);
     let _ = serde_json::from_slice::<format::Body>(bytes);
+    transfer::fuzz(bytes);
 }

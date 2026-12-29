@@ -17,10 +17,11 @@ Veyl.** Reaching 1.0 does not change that.
 
 ## 0.8: the everyday essentials
 
-- [ ] **Import** from Chrome, Edge, Bitwarden, 1Password, KeePassXC and other CSV files
-  - [ ] Show what will be added, and spot duplicates, before anything is saved
-  - [ ] Remind people to delete the file afterwards, as it is not encrypted
-- [ ] **Export**, after asking for the master password and warning that the file is not
+- [x] **Import** from Chrome, Edge, Firefox, Bitwarden, 1Password, KeePassXC and other CSV
+      files
+  - [x] Show what will be added, and spot duplicates, before anything is saved
+  - [x] Remind people to delete the file afterwards, as it is not encrypted
+- [x] **Export**, after asking for the master password and warning that the file is not
       encrypted
 - [ ] **2FA codes** (TOTP)
   - [ ] Add one from a setup key or an `otpauth://` link

@@ -47,6 +47,22 @@
   backups for longer.
 - Deleting a profile deletes its backups too, where they can be reached.
 
+## Import and export
+
+- **Both files are plain text.** Anyone who opens an exported or imported CSV file can
+  read every password in it. Veyl says so before either, and offers to delete the
+  imported file once it is done. It deletes it for good, without the Recycle Bin; copies
+  elsewhere, and what the drive may keep, are out of its reach.
+- **Exporting asks for the master password**, even with the vault open. A PIN or Windows
+  Hello is not enough, as they stay on one device and an export does not. On Linux and
+  macOS the file is readable only by its owner.
+- **Nothing is saved while a file is read.** Every login is shown, with those already
+  saved or listed twice, until Import is chosen. An updated password keeps the old one in
+  the entry's history.
+- 2FA keys from another app are kept in a hidden custom field named "2FA key", until Veyl
+  shows the codes themselves.
+- An export leaves out old passwords and the trash.
+
 ## Windows Hello
 
 Hello holds a private key, in the security chip if the computer has one, and signs
@@ -136,6 +152,11 @@ have let in. A site that is itself compromised can read what is
 filled into it.
 
 ## Tested so far
+
+- Vaults written by 0.5, 0.6 and 0.7 open, with their password and their recovery code,
+  and keep everything once saved by this version.
+- Sample exports in the columns of Chrome, Edge, Firefox, Bitwarden, 1Password and
+  KeePassXC, and Veyl's own export read back unchanged.
 
 - Linux, with a real Secret Service keychain.
 - The Windows build under Wine, including its credential store, registry entries

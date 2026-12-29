@@ -49,6 +49,24 @@ pub enum Modal {
         path: String,
         error: String,
     },
+    /// A file to import, typed in where there is no file dialog.
+    #[cfg_attr(windows, allow(dead_code))]
+    ImportFile {
+        path: String,
+        error: String,
+    },
+    /// After an import: offers to delete the file.
+    Imported {
+        file: std::path::PathBuf,
+        done: veyl_core::transfer::Applied,
+    },
+    /// The master password, asked again before exporting.
+    Export {
+        password: Text,
+        /// Typed in where there is no file dialog.
+        path: String,
+        error: String,
+    },
 }
 
 impl Modal {
@@ -60,6 +78,10 @@ impl Modal {
             confirm: Text::default(),
             error: String::new(),
         }
+    }
+
+    pub fn export(error: String) -> Self {
+        Self::Export { password: Text::default(), path: String::new(), error }
     }
 
     pub fn pin() -> Self {
@@ -300,6 +322,125 @@ impl Veyl {
                     if close {
                         open.backups = None;
                         self.save_settings();
+                    }
+                }
+            }
+            Modal::ImportFile { path, error } => {
+                widgets::text(ui, "Import logins", title(22.0), TEXT);
+                let about = "The CSV file exported by your browser or password manager.";
+                widgets::text(ui, about, body(15.0), SOFT);
+                let field =
+                    Field { label: "File", hint: "/home/you/passwords.csv", ..Default::default() }
+                        .show(ui, Id::unique("import-path"), path);
+                let enter = widgets::entered(ui, &field);
+                if !enter {
+                    widgets::start_here(ui, &field);
+                }
+                if !error.is_empty() {
+                    widgets::text(ui, error.as_str(), body(15.0), WARN);
+                }
+                let (cancel, go) =
+                    button_pair(ui, ("Cancel", Kind::Plain), ("Look inside", Kind::Primary));
+                close = cancel;
+                if go || enter {
+                    let file = std::path::PathBuf::from(path.trim().trim_matches('"'));
+                    match self.read_import(open, file) {
+                        Ok(()) => close = true,
+                        Err(e) => *error = e,
+                    }
+                }
+            }
+            Modal::Imported { file, done } => {
+                let heading = match (done.added, done.updated) {
+                    (a, 0) => format!("Added {a} {}", if a == 1 { "login" } else { "logins" }),
+                    (0, u) => {
+                        format!("Updated {u} {}", if u == 1 { "password" } else { "passwords" })
+                    }
+                    (a, u) => format!(
+                        "Added {a} {} and updated {u} {}",
+                        if a == 1 { "login" } else { "logins" },
+                        if u == 1 { "password" } else { "passwords" }
+                    ),
+                };
+                widgets::text(ui, heading, title(22.0), TEXT);
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                let about = format!(
+                    "Now delete {name}. It isn't encrypted, so anyone who finds it can read every \
+                     password in it."
+                );
+                widgets::text(ui, about, body(15.0), SOFT);
+                widgets::text(ui, file.display().to_string(), body(13.5), DIM);
+                let (later, delete) = button_pair(
+                    ui,
+                    ("I'll do it myself", Kind::Plain),
+                    ("Delete the file", Kind::Primary),
+                );
+                if delete {
+                    match std::fs::remove_file(&*file) {
+                        Ok(()) => self.say(format!("{name} is deleted")),
+                        Err(e) => self.say(format!("{name} was not deleted: {e}")),
+                    }
+                }
+                let about = "Delete the file removes it for good, without the Recycle Bin. \
+                             Delete any copy you made too, and turn off saving passwords in the \
+                             browser, so it stops keeping its own list.";
+                widgets::text(ui, about, body(13.5), DIM);
+                close = later || delete;
+            }
+            Modal::Export { password, path, error } => {
+                let name = open.vault.info().name;
+                widgets::text(ui, format!("Export {name}"), title(22.0), TEXT);
+                crate::import::warning(
+                    ui,
+                    "The file is not encrypted. Every password in it can be read by anyone or \
+                     anything that opens it: other people on this PC, cloud sync, malware. Keep \
+                     it only as long as you need it.",
+                );
+                let n = open.vault.entries().len();
+                let what = format!(
+                    "{n} {}: names, sites, usernames, passwords, notes, tags and custom fields. \
+                     Not included: old passwords and the trash.",
+                    if n == 1 { "entry" } else { "entries" }
+                );
+                widgets::text(ui, what, body(14.5), SOFT);
+                let field = Field { label: "Master password", secret: true, ..Default::default() }
+                    .show(ui, Id::unique("export-password"), password);
+                let mut enter = widgets::entered(ui, &field);
+                if !enter {
+                    widgets::start_here(ui, &field);
+                }
+                let note = "Asked again even while the vault is open. A PIN or Windows Hello is \
+                            not enough for this.";
+                widgets::text(ui, note, body(13.5), DIM);
+                if !cfg!(windows) {
+                    let r = Field {
+                        label: "Save as",
+                        hint: "/home/you/veyl-export.csv",
+                        ..Default::default()
+                    }
+                    .show(ui, Id::unique("export-path"), path);
+                    enter |= widgets::entered(ui, &r);
+                }
+                if !error.is_empty() {
+                    widgets::text(ui, error.as_str(), body(15.0), WARN);
+                }
+                let label = if cfg!(windows) { "Choose where to save…" } else { "Export" };
+                let (cancel, go) = button_pair(ui, ("Cancel", Kind::Plain), (label, Kind::Danger));
+                close = cancel;
+                if go || enter {
+                    let typed = path.trim().trim_matches('"');
+                    let file = if cfg!(windows) {
+                        crate::import::ask_export_file(&name)
+                    } else {
+                        (!typed.is_empty()).then(|| std::path::PathBuf::from(typed))
+                    };
+                    if password.is_empty() {
+                        *error = "Type your master password.".into();
+                    } else if let Some(file) = file {
+                        self.export(open, Secret::new(password.as_str()), file);
+                        close = true;
+                    } else if !cfg!(windows) {
+                        *error = "Type where to save the file.".into();
                     }
                 }
             }

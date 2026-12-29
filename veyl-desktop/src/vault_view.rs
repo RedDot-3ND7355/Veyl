@@ -29,6 +29,8 @@ pub enum View {
     Tag(String),
     Trash,
     Settings,
+    /// Looking over a file before importing it.
+    Import,
 }
 
 pub struct Open {
@@ -48,6 +50,8 @@ pub struct Open {
     pub backups: Option<String>,
     pub empty_sure: bool,
     focus_search: bool,
+    /// The file being imported, while [`View::Import`] shows it.
+    pub review: Option<Box<crate::import::Review>>,
 }
 
 type VaultWork = Box<dyn FnOnce(&mut Open) -> Option<String> + Send>;
@@ -78,11 +82,16 @@ impl Open {
             backups: None,
             empty_sure: false,
             focus_search: false,
+            review: None,
         }
     }
 
     /// Changes the view. An unfinished edit stays open beside it.
-    fn go(&mut self, view: View) {
+    pub fn go(&mut self, view: View) {
+        if view != View::Import {
+            // Leaving the review drops the file's logins.
+            self.review = None;
+        }
         self.view = view;
         self.starts_up = None;
         self.backups = None;
@@ -102,7 +111,7 @@ impl Open {
                 View::Favorites => e.favorite,
                 View::Attention => self.health.needs_attention(e.id()),
                 View::Tag(t) => e.tags.contains(t),
-                View::All | View::Settings | View::Trash => true,
+                View::All | View::Settings | View::Trash | View::Import => true,
             })
             .collect();
         list.sort_by_cached_key(|e| e.title.to_lowercase());
@@ -192,6 +201,7 @@ impl Veyl {
             match open.view {
                 View::Settings => self.settings_view(ui, &mut open),
                 View::Trash => self.trash_view(ui, &mut open),
+                View::Import => self.import_view(ui, &mut open),
                 _ => self.entries_view(ui, &mut open),
             }
         });
@@ -247,7 +257,7 @@ impl Veyl {
     fn shortcuts(&mut self, ui: &Ui, open: &mut Open) {
         let hit = |key| ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
         if hit(Key::F) {
-            if matches!(open.view, View::Settings | View::Trash) {
+            if matches!(open.view, View::Settings | View::Trash | View::Import) {
                 open.go(View::All);
             }
             open.focus_search = true;
@@ -350,7 +360,7 @@ impl Veyl {
                     open.go(View::Trash);
                 }
             }
-            let on = open.view == View::Settings && !gen;
+            let on = matches!(open.view, View::Settings | View::Import) && !gen;
             if nav(ui, on, Ok(Icon::Sliders), "Settings", None) {
                 open.go(View::Settings);
             }
@@ -730,6 +740,21 @@ impl Veyl {
                     }
                 });
             }
+            let about = "From Chrome, Edge, Firefox, Bitwarden, 1Password, KeePassXC or any CSV \
+                         file. You see every login, and which are already saved, before \
+                         anything is added.";
+            setting(ui, width, "Import logins", about, |ui| {
+                if button(ui, "Choose a file…", Kind::Primary, None).clicked() {
+                    self.choose_import(open);
+                }
+            });
+            let about = "Saves every entry to a CSV file that most password managers can read. \
+                         The file is not encrypted, so Veyl asks for your master password first.";
+            setting(ui, width, "Export", about, |ui| {
+                if button(ui, "Export to a CSV file…", Kind::Plain, None).clicked() {
+                    open.modal = Some(Modal::export(String::new()));
+                }
+            });
             let mut browser = self.bridge.is_some();
             let about = "Fill and save logins in Chrome and Edge while a vault is open.";
             setting(ui, width, "Browser extension", about, |ui| {

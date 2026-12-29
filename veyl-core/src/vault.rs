@@ -13,7 +13,7 @@ pub const MIN_PASSWORD_CHARS: usize = 10;
 /// Deleted entries are kept this long.
 pub const TRASH_DAYS: u64 = 30;
 
-const PASSWORD_CONTEXT: &[u8] = b"veyl v1 password";
+pub(crate) const PASSWORD_CONTEXT: &[u8] = b"veyl v1 password";
 const RECOVERY_CONTEXT: &[u8] = b"veyl v1 recovery";
 
 /// An unlocked vault. Changes stay in memory until [`Vault::save`]. Drop it

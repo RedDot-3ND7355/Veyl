@@ -8,6 +8,7 @@ mod demo;
 mod entry_panel;
 mod hello;
 mod icons;
+mod import;
 mod lock;
 mod modals;
 mod restore;

@@ -145,6 +145,12 @@ fn every_control_has_a_name() {
             Modal::Browser("/opt/browser".into()),
             Modal::Folder { path: String::new(), error: "No".into() },
             Modal::Code { code: veyl_core::Secret::new("ABCD-EFGH"), saved: false },
+            Modal::ImportFile { path: String::new(), error: "No".into() },
+            Modal::Imported {
+                file: "/tmp/passwords.csv".into(),
+                done: veyl_core::transfer::Applied { added: 3, updated: 1 },
+            },
+            Modal::export(String::new()),
         ] {
             r.open().modal = Some(modal);
             assert!(!r.settle("a pop-up").is_empty());
@@ -153,6 +159,83 @@ fn every_control_has_a_name() {
         assert!(has(&r.settle("the lock screen"), "Delete"));
         r.app.screen = Screen::Restore(r.app.restore_screen(None));
         assert!(has(&r.settle("restoring"), "Restore"));
+    }
+}
+
+/// Takes the open vault out of the app for a call that needs both.
+fn with_open(r: &mut Robot, act: impl FnOnce(&mut Veyl, &mut Open)) {
+    let Screen::Open(mut open) = std::mem::replace(&mut r.app.screen, Screen::Blank) else {
+        panic!("no vault is open")
+    };
+    act(&mut r.app, &mut open);
+    r.app.screen = Screen::Open(open);
+}
+
+/// A file is looked over, nothing is saved until Import, and the file can go.
+#[test]
+fn importing_a_file() {
+    let mut r = Robot::new((1240.0, 800.0));
+    r.app.start_demo();
+    r.wait();
+    r.settle("the vault");
+    let before = r.open().vault.entries().len();
+    let first = r.open().vault.entries()[0].clone();
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Chrome Passwords.csv");
+    let csv = format!(
+        "name,url,username,password,note\n\
+         Sample shop,https://shop.example/,sam,shop-SAMPLE-pw,\n\
+         {},https://{}/,{},{},\n",
+        first.title,
+        first.url,
+        first.username,
+        first.password.expose()
+    );
+    std::fs::write(&file, csv).unwrap();
+    with_open(&mut r, |app, open| app.read_import(open, file.clone()).unwrap());
+    let controls = r.settle("the import review");
+    assert!(has(&controls, "Import 1"), "{controls:?}");
+    assert!(has(&controls, "Add anyway"));
+    assert_eq!(r.open().vault.entries().len(), before, "nothing added before Import");
+
+    with_open(&mut r, |app, open| {
+        let review = open.review.take().unwrap();
+        app.apply_import(open, *review);
+    });
+    r.settle("after importing");
+    assert_eq!(r.open().vault.entries().len(), before + 1);
+    assert!(matches!(r.open().modal, Some(Modal::Imported { .. })));
+    assert!(file.exists());
+}
+
+/// The master password is checked before anything is written.
+#[test]
+fn exporting_needs_the_master_password() {
+    let mut r = Robot::new((1240.0, 800.0));
+    r.app.start_demo();
+    r.wait();
+    r.settle("the vault");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("export.csv");
+
+    let wrong = veyl_core::Secret::new("not the demo password");
+    with_open(&mut r, |app, open| app.export(open, wrong, file.clone()));
+    r.settle("checking");
+    r.wait();
+    r.settle("after a wrong password");
+    assert!(!file.exists());
+    assert!(matches!(r.open().modal, Some(Modal::Export { .. })));
+
+    let right = veyl_core::Secret::new("sample password");
+    with_open(&mut r, |app, open| app.export(open, right, file.clone()));
+    r.settle("checking");
+    r.wait();
+    r.settle("after exporting");
+    let csv = std::fs::read_to_string(&file).unwrap();
+    assert!(csv.starts_with("name,url,username,password,note,tags,favorite,fields"));
+    for entry in r.open().vault.entries() {
+        assert!(csv.contains(entry.password.expose()), "every entry is in the file");
     }
 }
 
