@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 mod backup;
+pub mod breach;
 mod crypto;
 mod entry;
 mod error;
@@ -35,6 +36,7 @@ mod profile;
 mod recovery;
 mod secret;
 mod site;
+pub mod totp;
 pub mod transfer;
 mod vault;
 
@@ -43,7 +45,7 @@ pub use crypto::KdfParams;
 pub use entry::{CustomField, Deleted, Entry, OldPassword};
 pub use error::{Error, Result};
 pub use format::Color;
-pub use generator::PasswordRules;
+pub use generator::{PassphraseRules, PasswordRules};
 pub use health::{strength, Health, Strength};
 pub use id::Id;
 pub use profile::{Listing, ProfileInfo, VaultDir};

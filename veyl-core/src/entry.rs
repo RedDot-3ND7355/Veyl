@@ -33,6 +33,9 @@ pub struct Entry {
     pub(crate) last_used_at: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) previous: Vec<OldPassword>,
+    /// A 2FA setup key or `otpauth://` link; see [`crate::totp::Totp`].
+    #[serde(default, skip_serializing_if = "Secret::is_empty")]
+    pub totp: Secret,
 }
 
 /// A password that was replaced, kept in case the new one was a mistake.
@@ -87,6 +90,7 @@ impl Entry {
             updated_at: now,
             last_used_at: None,
             previous: Vec::new(),
+            totp: Secret::default(),
         })
     }
 

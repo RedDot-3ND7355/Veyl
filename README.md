@@ -59,3 +59,8 @@ the vaults in `%LOCALAPPDATA%\Veyl`.
 | `docs/BROWSER.md` | Setting up and using the extension |
 | `docs/FORMAT.md` | The vault file, byte by byte |
 | `docs/SECURITY.md` | What Veyl protects against, and what it does not |
+
+## Credits
+
+Passphrases use the [EFF Large Wordlist](https://www.eff.org/dice) by the Electronic
+Frontier Foundation, under [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/).

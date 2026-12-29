@@ -49,6 +49,8 @@ pub enum Error {
     /// Windows Hello said no, or its answer no longer opens the vault.
     #[error("Windows Hello did not unlock it, use the master password")]
     HelloFailed,
+    #[error("that 2FA key cannot be used: {0}")]
+    BadTotp(&'static str),
     #[error("this file cannot be imported: {0}")]
     Import(&'static str),
     #[error("this backup belongs to another profile")]

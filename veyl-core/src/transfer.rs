@@ -15,7 +15,7 @@ use crate::{site_of, CustomField, Entry, Error, Id, Result, Secret, Vault};
 /// Larger files are refused: a password list this size is not a password list.
 pub const MAX_IMPORT_BYTES: usize = 64 << 20;
 
-/// Label of the custom field that holds a 2FA key from another app.
+/// Label of the custom field that holds a 2FA key Veyl can't use, kept as it was.
 pub const TWO_FACTOR_LABEL: &str = "2FA key";
 
 /// The app a file seems to come from, judged by its column names.
@@ -359,7 +359,12 @@ impl Columns {
             }
         }
         let totp = get(self.totp);
-        if !totp.is_empty() && !entry.custom_fields.iter().any(|f| f.label == TWO_FACTOR_LABEL) {
+        if crate::totp::Totp::parse(totp).is_ok() {
+            entry.totp = Secret::new(totp);
+        } else if !totp.is_empty()
+            && !entry.custom_fields.iter().any(|f| f.label == TWO_FACTOR_LABEL)
+        {
+            // Such as Steam's codes: kept, though Veyl shows no code for it.
             entry.custom_fields.push(CustomField {
                 label: TWO_FACTOR_LABEL.to_owned(),
                 value: Secret::new(totp),
@@ -473,8 +478,8 @@ pub(crate) fn fuzz(file: &[u8]) {
 }
 
 /// Columns of [`Vault::export_csv`]. Chrome and Edge read the first five.
-const EXPORT_COLUMNS: [&str; 8] =
-    ["name", "url", "username", "password", "note", "tags", "favorite", "fields"];
+const EXPORT_COLUMNS: [&str; 9] =
+    ["name", "url", "username", "password", "note", "tags", "favorite", "fields", "totp"];
 
 impl Vault {
     /// Every entry as CSV, passwords in plain text, in a form Veyl, Chrome,
@@ -493,7 +498,7 @@ impl Vault {
             );
             let favorite = if e.favorite { "1" } else { "" };
             let tags = e.tags.join(", ");
-            let cells: [&str; 8] = [
+            let cells: [&str; 9] = [
                 &e.title,
                 &e.url,
                 &e.username,
@@ -502,6 +507,7 @@ impl Vault {
                 &tags,
                 favorite,
                 &fields,
+                e.totp.expose(),
             ];
             for (i, cell) in cells.iter().enumerate() {
                 if i > 0 {

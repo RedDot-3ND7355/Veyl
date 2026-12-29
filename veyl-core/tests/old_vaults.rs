@@ -61,6 +61,7 @@ fn check_contents(vault: &Vault) {
     assert_eq!(bank.custom_fields[0].label, "Member no.");
     assert_eq!(bank.custom_fields[0].value.expose(), "0042-SAMPLE");
     assert!(bank.custom_fields[0].hidden);
+    assert!(bank.totp.is_empty(), "no vault before 0.8 had 2FA keys");
     let old = bank.previous_passwords();
     assert_eq!(old.len(), 1);
     assert_eq!(old[0].password.expose(), "first-SAMPLE-pass");

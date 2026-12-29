@@ -59,8 +59,8 @@
 - **Nothing is saved while a file is read.** Every login is shown, with those already
   saved or listed twice, until Import is chosen. An updated password keeps the old one in
   the entry's history.
-- 2FA keys from another app are kept in a hidden custom field named "2FA key", until Veyl
-  shows the codes themselves.
+- 2FA keys from another app come along. One Veyl can't use, such as Steam's, is kept in a
+  hidden custom field named "2FA key".
 - An export leaves out old passwords and the trash.
 
 ## Windows Hello

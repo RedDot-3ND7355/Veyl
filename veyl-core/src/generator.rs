@@ -59,6 +59,81 @@ impl PasswordRules {
     }
 }
 
+/// Words for passphrases: the EFF Large Wordlist, see `words/README.md`.
+const WORDS: &str = include_str!("words/eff_large.txt");
+
+/// Passphrases of words, for passwords that have to be typed or remembered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PassphraseRules {
+    pub words: usize,
+    pub separator: char,
+    /// Each word starts with a capital letter.
+    pub capitals: bool,
+    /// A digit is added to one word, for sites that insist on one.
+    pub digit: bool,
+}
+
+impl Default for PassphraseRules {
+    /// Six words: about 77 bits, as strong as 13 random characters.
+    fn default() -> Self {
+        Self { words: 6, separator: '-', capitals: false, digit: false }
+    }
+}
+
+impl PassphraseRules {
+    pub const WORDS: std::ops::RangeInclusive<usize> = 4..=12;
+    pub const SEPARATORS: [char; 5] = ['-', ' ', '.', '_', ','];
+
+    /// How many bits of randomness a passphrase has: 12.9 for each word.
+    pub fn bits(&self) -> f64 {
+        let words = self.words.clamp(*Self::WORDS.start(), *Self::WORDS.end());
+        let mut bits = words as f64 * (word_list().len() as f64).log2();
+        if self.digit {
+            bits += (10.0 * words as f64).log2();
+        }
+        bits
+    }
+
+    pub fn generate(&self) -> Result<Secret> {
+        let list = word_list();
+        let words = self.words.clamp(*Self::WORDS.start(), *Self::WORDS.end());
+        let with_digit = if self.digit { Some(below_u32(words as u32)? as usize) } else { None };
+        let mut out = Zeroizing::new(String::new());
+        for i in 0..words {
+            if i > 0 {
+                out.push(self.separator);
+            }
+            let word = list[below_u32(list.len() as u32)? as usize];
+            let mut chars = word.chars();
+            if let (true, Some(first)) = (self.capitals, chars.next()) {
+                out.push(first.to_ascii_uppercase());
+                out.push_str(chars.as_str());
+            } else {
+                out.push_str(word);
+            }
+            if with_digit == Some(i) {
+                out.push(char::from(b'0' + below_u32(10)? as u8));
+            }
+        }
+        Ok(Secret::new(std::mem::take(&mut *out)))
+    }
+}
+
+fn word_list() -> Vec<&'static str> {
+    WORDS.lines().filter(|w| !w.is_empty()).collect()
+}
+
+/// A uniform number under `n`, without modulo bias.
+fn below_u32(n: u32) -> Result<u32> {
+    let limit = u32::MAX - u32::MAX % n;
+    loop {
+        let value = u32::from_le_bytes(crypto::random::<4>()?);
+        if value < limit {
+            return Ok(value % n);
+        }
+    }
+}
+
 /// A uniform number under `n` (at most 256), without modulo bias.
 fn below(n: usize) -> Result<usize> {
     let limit = 256 / n * n;
@@ -95,6 +170,41 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn passphrases_follow_the_rules() {
+        assert_eq!(word_list().len(), 7776);
+        for (words, separator, capitals, digit) in [
+            (4, '-', false, false),
+            (6, ' ', true, false),
+            (12, '.', true, true),
+            (2, '_', false, true),
+        ] {
+            let rules = PassphraseRules { words, separator, capitals, digit };
+            let phrase = rules.generate().unwrap();
+            let parts: Vec<&str> = phrase.expose().split(separator).collect();
+            // Four words have a dash of their own, such as "t-shirt".
+            if separator != '-' {
+                assert_eq!(parts.len(), words.clamp(4, 12));
+            }
+            let digits = phrase.expose().chars().filter(char::is_ascii_digit).count();
+            assert_eq!(digits, usize::from(digit));
+            if capitals && separator != '-' {
+                assert!(parts.iter().all(|w| w.starts_with(|c: char| c.is_ascii_uppercase())));
+            }
+        }
+        let bits = PassphraseRules::default().bits();
+        assert!((77.0..78.0).contains(&bits), "{bits}");
+    }
+
+    #[test]
+    fn large_numbers_are_about_equally_likely() {
+        let mut seen = [0u32; 7];
+        for _ in 0..7_000 {
+            seen[below_u32(7).unwrap() as usize] += 1;
+        }
+        assert!(seen.iter().all(|c| (850..1150).contains(c)), "{seen:?}");
     }
 
     #[test]

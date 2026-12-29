@@ -74,14 +74,8 @@ fn bitwarden() {
     assert_eq!(bank.tags, ["Money"]);
     let fields: Vec<(&str, &str)> =
         bank.custom_fields.iter().map(|f| (f.label.as_str(), f.value.expose())).collect();
-    assert_eq!(
-        fields,
-        [
-            ("Member no.", "0042-SAMPLE"),
-            ("PIN hint", "birthday"),
-            (TWO_FACTOR_LABEL, "JBSWY3DPEHPK3PXP")
-        ]
-    );
+    assert_eq!(fields, [("Member no.", "0042-SAMPLE"), ("PIN hint", "birthday")]);
+    assert_eq!(bank.totp.expose(), "JBSWY3DPEHPK3PXP");
     assert!(bank.custom_fields.iter().all(|f| f.hidden));
     assert_eq!(import.logins[1].entry.notes.expose(), "Network: Sample-5G");
     assert_eq!(import.skipped.len(), 1);
@@ -99,8 +93,8 @@ fn one_password() {
     let mail = &import.logins[0].entry;
     assert!(mail.favorite);
     assert_eq!(mail.tags, ["mail", "personal"]);
-    assert_eq!(mail.custom_fields[0].label, TWO_FACTOR_LABEL);
-    assert!(mail.custom_fields[0].value.expose().starts_with("otpauth://totp/"));
+    assert!(mail.totp.expose().starts_with("otpauth://totp/"));
+    assert!(mail.custom_fields.is_empty());
 }
 
 #[test]
@@ -130,6 +124,16 @@ fn any_csv_with_named_columns() {
     assert_eq!(import.source, Source::Other);
     assert_eq!(titles(&import), ["Shop", "Imported login"]);
     assert_eq!(import.logins[0].entry.username, "sam@shop.example");
+}
+
+/// Keys Veyl can't turn into codes, such as Steam's, are kept as they were.
+#[test]
+fn unusable_2fa_keys_are_kept_in_a_field() {
+    let import = read("name,url,username,password,totp\nGame,game.example,sam,pw,steam://SAMPLE\n");
+    let game = &import.logins[0].entry;
+    assert!(game.totp.is_empty());
+    assert_eq!(game.custom_fields[0].label, TWO_FACTOR_LABEL);
+    assert_eq!(game.custom_fields[0].value.expose(), "steam://SAMPLE");
 }
 
 #[test]
@@ -208,6 +212,7 @@ fn an_export_imports_back_unchanged() {
     e.notes = Secret::new("Call the branch\r\nbefore travelling.\n\nThird line");
     e.tags = vec!["money".into(), "family".into()];
     e.favorite = true;
+    e.totp = Secret::new("JBSWY3DPEHPK3PXP");
     e.custom_fields = vec![veyl_core::CustomField {
         label: "Member no.".into(),
         value: Secret::new("0042-SAMPLE"),
@@ -221,7 +226,7 @@ fn an_export_imports_back_unchanged() {
     vault.add(plain).unwrap();
 
     let csv = vault.export_csv();
-    assert!(csv.starts_with("name,url,username,password,note,tags,favorite,fields\r\n"));
+    assert!(csv.starts_with("name,url,username,password,note,tags,favorite,fields,totp\r\n"));
 
     let (_tmp2, other) = empty_vault();
     let import = Import::read(csv.as_bytes(), &other).unwrap();
@@ -237,6 +242,7 @@ fn an_export_imports_back_unchanged() {
         assert_eq!(a.tags, b.tags);
         assert_eq!(a.favorite, b.favorite);
         assert_eq!(a.custom_fields, b.custom_fields);
+        assert_eq!(a.totp, b.totp);
     }
     assert_eq!(import.logins.len(), 2);
 }
