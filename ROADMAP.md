@@ -41,10 +41,11 @@ Veyl.** Reaching 1.0 does not change that.
       open with them
 - [ ] Tested with a real screen reader
 - [ ] A license, and a private way to report security holes
-- [ ] Signed downloads, so that Windows can tell they are genuine
 
 ## After 1.0
 
+- [ ] Signed downloads, so that Windows can tell they are genuine. Until then it warns
+      about an unknown publisher
 - [ ] The extension in the Chrome Web Store and in Edge Add-ons
 - [ ] Automatic updates, once downloads are signed
 - [ ] An independent security audit
