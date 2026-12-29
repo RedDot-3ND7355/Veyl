@@ -8,6 +8,8 @@ extension for Chrome and Edge.
 **Do not keep real passwords in it yet.** It has not been reviewed by an independent
 security expert. See [what it does and does not protect](docs/SECURITY.md).
 
+What is done and what comes next is in the [roadmap](ROADMAP.md).
+
 ## Run it
 
 Install Rust from https://rustup.rs, then from this folder:
