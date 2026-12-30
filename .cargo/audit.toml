@@ -3,4 +3,9 @@ ignore = [
     # zbus: a malformed message can cut the app off from D-Bus. Linux only, not
     # in the Windows build. Waits on newer keychain and accessibility libraries.
     "RUSTSEC-2026-0724",
+    # zbus and zvariant 4, through keyring's Linux keychain: one D-Bus message
+    # can cut the app off or use up memory. Linux only, as above; the copies
+    # that accessibility uses are already on fixed versions.
+    "RUSTSEC-2026-0740",
+    "RUSTSEC-2026-0741",
 ]
