@@ -75,12 +75,12 @@ FunctionEnd
 Section
   Call WaitUntilClosed
   SetOutPath "$INSTDIR"
-  File "${FILES}/veyl.exe"
-  File "${FILES}/veyl-host.exe"
-  File "${FILES}/START-HERE.txt"
+  File "${FILES}\veyl.exe"
+  File "${FILES}\veyl-host.exe"
+  File "${FILES}\START-HERE.txt"
   ; Files that a newer extension no longer has must not stay behind.
   RMDir /r "$INSTDIR\extension"
-  File /r "${FILES}/extension"
+  File /r "${FILES}\extension"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Veyl.lnk" "$INSTDIR\veyl.exe"
 
