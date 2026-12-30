@@ -62,7 +62,7 @@ Function ${un}WaitUntilClosed
   FileClose $0
   Goto done
   open:
-  MessageBox MB_RETRYCANCEL|MB_ICONINFORMATION "Veyl is still open. Close it, then choose Retry." /SD IDCANCEL IDRETRY again
+  MessageBox MB_RETRYCANCEL|MB_ICONINFORMATION "Veyl is still running. Right-click its icon by the clock and choose Quit Veyl, then choose Retry." /SD IDCANCEL IDRETRY again
   SetErrorLevel 1
   Quit
   done:
