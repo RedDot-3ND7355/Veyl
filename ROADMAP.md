@@ -14,25 +14,9 @@ Veyl.** Reaching 1.0 does not change that.
 - [x] **0.6**: pick a login right on the login form
 - [x] **0.7**: backups and a trash, Windows Hello, locking with Windows, approving
       browsers, protected memory, and automatic checks on every change
-
-## 0.8: the everyday essentials
-
-- [x] **Import** from Chrome, Edge, Firefox, Bitwarden, 1Password, KeePassXC and other CSV
-      files
-  - [x] Show what will be added, and spot duplicates, before anything is saved
-  - [x] Remind people to delete the file afterwards, as it is not encrypted
-- [x] **Export**, after asking for the master password and warning that the file is not
-      encrypted
-- [x] **2FA codes** (TOTP)
-  - [x] Add one from a setup key or an `otpauth://` link
-  - [x] Show the code with its countdown, copy it, and fill it from the extension
-  - [x] Say plainly that keeping codes beside passwords is handy but less safe than a
-        separate device
-- [x] **Generator in the browser**: suggest a strong password on sign-up forms and save it
-- [x] **Passphrases** made of words, for passwords that have to be typed
-- [x] **Breached password check**
-  - [x] Off until turned on, as it is the one feature that goes online
-  - [x] Sends only the first few characters of a password's hash, never the password
+- [x] **0.8**: import and export, 2FA codes (also from a site's QR code), passphrases,
+      the breached password check, passwords suggested on sign-up forms, close to tray,
+      and Settings in groups
 
 ## 1.0: ready to share
 

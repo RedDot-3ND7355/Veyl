@@ -8,12 +8,13 @@ use std::{
 };
 
 use eframe::egui::{Context, UserAttentionType, ViewportCommand};
-use veyl_core::{site_matches, site_of, Color, Entry, Id, ProfileInfo, Secret, Vault};
+use veyl_core::{site_matches, site_of, totp::Totp, Color, Entry, Id, ProfileInfo, Secret, Vault};
 use veyl_host::{
     link::{self, Server},
     protocol::{Field, Item, Profile, Reply, Request, Status},
     register,
 };
+use zeroize::Zeroizing;
 
 use crate::{
     app::{Screen, Veyl},
@@ -162,7 +163,7 @@ impl Veyl {
         }
     }
 
-    fn answer(&mut self, request: Request, browser: String) -> Reply {
+    pub(crate) fn answer(&mut self, request: Request, browser: String) -> Reply {
         if matches!(request, Request::Open) {
             self.come_forward();
             return Reply::Done;
@@ -279,6 +280,9 @@ impl Veyl {
                     Reply::error("There was nothing to copy")
                 }
             }
+            Request::AddKey { id, url, picture, keys, replace } => {
+                self.add_key(&mut open, id, &url, picture.as_ref(), &keys, replace)
+            }
             // Handled above.
             Request::Open | Request::Check { .. } | Request::Save { .. } => Reply::Done,
         };
@@ -288,6 +292,38 @@ impl Veyl {
 }
 
 impl Veyl {
+    fn add_key(
+        &mut self,
+        open: &mut Open,
+        id: Id,
+        url: &str,
+        picture: Option<&Secret>,
+        keys: &[Secret],
+        replace: bool,
+    ) -> Reply {
+        let entry = match open.vault.get(id) {
+            Some(e) if site_matches(&e.url, url) => e,
+            Some(_) => return Reply::error("That login is for a different site"),
+            None => return Reply::error("That entry is no longer there"),
+        };
+        if !entry.totp.is_empty() && !replace {
+            return Reply::HasKey;
+        }
+        let title = entry.title.clone();
+        let Some((key, totp)) = setup_key(picture, keys) else {
+            return Reply::error("No QR code or setup key that Veyl can read is on this page");
+        };
+        if let Err(e) = open.vault.update(id, |e| e.totp = key) {
+            return Reply::error(e.to_string());
+        }
+        open.health.update(open.vault.entries(), id);
+        self.save(open);
+        self.say(format!("Added a 2FA key to {title}"));
+        self.last_active = SystemTime::now();
+        let code = totp.now();
+        Reply::Code { code: code.digits, seconds_left: code.seconds_left }
+    }
+
     pub fn come_forward(&self) {
         come_forward(&self.ctx);
     }
@@ -468,6 +504,21 @@ fn item(e: &Entry) -> Item {
         used_at: e.last_used_at(),
         totp: !e.totp.is_empty(),
     }
+}
+
+/// The first setup key that works: from the QR code if it can be read, else
+/// from the page's text.
+fn setup_key(picture: Option<&Secret>, keys: &[Secret]) -> Option<(Secret, Totp)> {
+    use base64::Engine;
+    let from_picture = picture.and_then(|p| {
+        let png = base64::engine::general_purpose::STANDARD.decode(p.expose()).ok()?;
+        let png = Zeroizing::new(png);
+        crate::qr::key_in_png(&png).ok()
+    });
+    from_picture.into_iter().chain(keys.iter().cloned()).find_map(|key| {
+        let totp = Totp::parse(key.expose()).ok()?;
+        Some((key, totp))
+    })
 }
 
 #[cfg(test)]

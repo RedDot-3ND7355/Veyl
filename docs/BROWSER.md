@@ -4,7 +4,7 @@ For Chrome and Edge, version 127 or later.
 
 ## Set it up
 
-1. Start Veyl, unlock your vault, and in Settings turn on **Browser extension**.
+1. Start Veyl, unlock your vault, and in Settings, under Browser & online, turn on **Browser extension**.
 2. Choose **Show folder** beside it to find the `extension` folder. If you use the
    zip instead of the installer, keep its files together, somewhere they can stay.
 3. In Chrome open `chrome://extensions`, or in Edge `edge://extensions`.
@@ -68,6 +68,13 @@ These come with **Show logins on login forms** too.
 - **When a site asks for a 2FA code**, the list shows your logins for that site that
   have a 2FA key. Choose one and its current code is filled in, also into sites that
   use one box per digit.
+- **When a site shows a QR code to set up 2FA**, Veyl's card opens beside it with your
+  logins for that site. Choose **Add**, and Veyl reads the QR code, or the setup key
+  written under it, keeps the key in that login, and fills in the first code to finish.
+  A login that has a key already asks before it is replaced. Veyl's mark beside the QR
+  code opens the card again.
+- For a QR code anywhere else, press Win+Shift+S, drag around it, and choose **Paste QR
+  picture** in the login's 2FA section in the app.
 
 ## Be asked about new logins
 

@@ -35,6 +35,20 @@ pub enum Request {
     Save { url: String, username: String, password: Secret, profile: Id },
     /// Brings the app to the front, starting it if needed.
     Open,
+    /// Gives an entry a 2FA key, from what a setup page shows: a picture of
+    /// its QR code, as a PNG in base64, and any text on it that looks like a
+    /// setup key. Refused unless the entry belongs to `url`. An entry that has
+    /// a key already keeps it unless `replace`.
+    AddKey {
+        id: Id,
+        url: String,
+        #[serde(default)]
+        picture: Option<Secret>,
+        #[serde(default)]
+        keys: Vec<Secret>,
+        #[serde(default)]
+        replace: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +91,8 @@ pub enum Reply {
     },
     /// Will be saved once the person unlocks that profile in the app.
     Unlock,
+    /// The entry has a 2FA key already: ask before replacing it.
+    HasKey,
     /// A vault is open, but its owner has not let this browser in yet. The app
     /// now asks.
     Approve {

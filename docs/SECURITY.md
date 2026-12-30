@@ -72,6 +72,14 @@
   matter most, keep codes on a separate device.
 - The extension gets a code only for an entry whose website matches the page, as with
   passwords.
+- On a setup page, the extension reads the QR code's picture only when **Add** is
+  chosen. The page's own copy of the picture goes to the app, which reads it in Rust and
+  keeps only the key. Nothing is captured from the screen, and pictures from other sites,
+  which the page itself may not read, are left alone. Text that looks like a setup key is
+  read too, from links, read-only boxes and text on its own, never from password boxes.
+- The app gives the key only to an entry whose website matches the page, and asks
+  before replacing a key that an entry has already.
+- **Paste QR picture** in the app reads a picture from the clipboard and drops it.
 
 ## The breach check
 
@@ -83,7 +91,8 @@
 - The service sees your IP address and when you check. Requests carry only "Veyl
   password manager" as their program name.
 - Passwords are checked when a vault opens and when one changes. Results stay in memory,
-  and turning the check off forgets them.
+  and turning the check off forgets them. Settings says when the last check ended and
+  what it found.
 
 ## Windows Hello
 
@@ -128,7 +137,15 @@ data and one build, so it is evidence, not proof. It was not repeated on Windows
 - **Hide from screen capture** asks Windows to leave Veyl out of screenshots and
   screen sharing. It is off at first, and does not stop malware or a camera.
 - **Start with Windows** is off at first. It adds one line to your own `Run` key in
-  the registry and starts Veyl minimized, with every vault locked.
+  the registry and starts Veyl in the tray (or minimized, with **Close to tray**
+  off), with every vault locked.
+- **Close to tray** is on at first: the window's X hides Veyl instead of quitting.
+  Hiding it does not lock the vault; auto-lock, locking with Windows and **Lock now**
+  in the tray menu still do, and keep counting while it is hidden. **Quit Veyl** in
+  that menu locks the vault, clears what Veyl put on the clipboard, and closes it.
+- The tray menu's switches are the same ones as in Settings. Turning on the breach
+  check from there opens Veyl and asks first, as Settings does. The tooltip says
+  only whether a vault is open and when it locks, never a name.
 - One copy of the app runs at a time for each data folder. Starting it again
   brings the first one forward.
 - Veyl locks when Windows locks, sleeps, signs out or switches user, unless you turn

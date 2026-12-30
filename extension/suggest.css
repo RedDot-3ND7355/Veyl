@@ -42,4 +42,8 @@ footer { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-
 .primary { width: 100%; min-height: 48px; margin-top: 16px; border-radius: 13px; background: var(--a); color: #06101c; font-weight: 600; text-align: center; }
 .primary:hover { filter: brightness(1.12); }
 #problem { padding: 4px 6px 10px; color: #ffc97a; }
+#note { padding: 10px 6px 0; font-size: 13.5px; line-height: 1.45; }
+#note:empty { display: none; }
+.code { font: 500 18px Sora, sans-serif; letter-spacing: 2px; }
+.do.shown { visibility: visible; }
 #problem:empty { display: none; }

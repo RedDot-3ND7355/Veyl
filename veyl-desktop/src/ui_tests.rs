@@ -12,6 +12,7 @@ use crate::{
     app::{Screen, Veyl},
     entry_panel::Panel,
     modals::Modal,
+    settings::Group,
     vault_view::{Open, View},
 };
 
@@ -117,9 +118,14 @@ fn every_control_has_a_name() {
         r.wait();
         assert!(has(&r.settle("the vault"), "New entry"));
 
-        for view in [View::Favorites, View::Attention, View::Tag("work".into()), View::Settings] {
+        for view in [View::Favorites, View::Attention, View::Tag("work".into())] {
             r.open().view = view;
             r.settle("a view");
+        }
+        r.open().view = View::Settings;
+        for group in Group::ALL {
+            r.app.settings.settings_group = group;
+            assert!(has(&r.settle(group.name()), group.name()));
         }
         let gone = r.open().vault.entries()[1].id();
         r.open().vault.remove(gone).unwrap();
@@ -308,4 +314,117 @@ fn adding_a_2fa_key() {
     with_open(&mut r, |app, open| app.save_panel(open));
     assert!(!r.open().vault.get(id).unwrap().totp.is_empty());
     assert!(has(&r.settle("the entry"), "Copy 2FA code"));
+}
+
+/// The browser can give a login its 2FA key from a setup page, only for its
+/// own site, and asks before replacing one.
+#[test]
+fn adding_a_2fa_key_from_a_page() {
+    use base64::Engine;
+    use veyl_core::Secret;
+    use veyl_host::protocol::{Reply, Request};
+
+    let mut r = Robot::new((1240.0, 800.0));
+    r.app.start_demo();
+    r.wait();
+    r.settle("the vault");
+    let browser = "C:/Programs/Sample/browser.exe".to_owned();
+    r.open().vault.allow_browser(&browser);
+    let entry = r.open().vault.entries().iter().find(|e| e.totp.is_empty() && !e.url.is_empty());
+    let (id, site) = entry.map(|e| (e.id(), e.url.clone())).expect("a demo login without a key");
+    let url = format!("https://{site}/settings/2fa");
+    let link = "otpauth://totp/Sample:sam?secret=JBSWY3DPEHPK3PXP&issuer=Sample";
+    let picture = base64::engine::general_purpose::STANDARD.encode(crate::qr::sample_png(link));
+    let add = |url: &str, picture: Option<&str>, keys: &[&str], replace| Request::AddKey {
+        id,
+        url: url.to_owned(),
+        picture: picture.map(Secret::new),
+        keys: keys.iter().map(|k| Secret::new(*k)).collect(),
+        replace,
+    };
+
+    let elsewhere = r
+        .app
+        .answer(add("https://elsewhere.example/2fa", Some(&picture), &[], false), browser.clone());
+    assert!(matches!(elsewhere, Reply::Error { .. }), "another site's page");
+    let nothing = r.app.answer(add(&url, None, &["not a key"], false), browser.clone());
+    assert!(matches!(nothing, Reply::Error { .. }), "nothing readable");
+    assert!(r.open().vault.get(id).unwrap().totp.is_empty());
+
+    let added = r.app.answer(add(&url, Some(&picture), &[], false), browser.clone());
+    assert!(matches!(added, Reply::Code { .. }), "{added:?}");
+    assert_eq!(r.open().vault.get(id).unwrap().totp.expose(), link);
+
+    let again = r.app.answer(add(&url, None, &["GEZD GNBV GY3T QOJQ"], false), browser.clone());
+    assert!(matches!(again, Reply::HasKey));
+    let replaced = r.app.answer(add(&url, None, &["GEZD GNBV GY3T QOJQ"], true), browser);
+    assert!(matches!(replaced, Reply::Code { .. }), "{replaced:?}");
+    assert_eq!(r.open().vault.get(id).unwrap().totp.expose(), "GEZD GNBV GY3T QOJQ");
+}
+
+#[test]
+fn settings_come_in_groups_and_search_finds_any() {
+    let mut r = Robot::new((1240.0, 800.0));
+    r.app.start_demo();
+    r.wait();
+    r.open().go(View::Settings);
+    r.app.settings.settings_group = Group::Locking;
+    let c = r.settle("Locking & privacy");
+    assert!(has(&c, "1 min") && has(&c, "Your data"));
+    assert!(!has(&c, "Export to a CSV file…"), "only one group at a time");
+
+    r.app.settings.settings_group = Group::Data;
+    assert!(has(&r.settle("Your data"), "Export to a CSV file…"));
+
+    // A search looks in every group, by name, words or group.
+    r.open().query = "auto lock".into();
+    let c = r.settle("searching");
+    assert!(has(&c, "1 min") && !has(&c, "Export to a CSV file…"));
+    r.open().query = "lock".into();
+    let c = r.settle("searching for lock");
+    assert!(has(&c, "1 min") && !has(&c, "Change password"), "not Unlock & recovery");
+    r.open().query = "csv".into();
+    let c = r.settle("searching again");
+    assert!(has(&c, "Export to a CSV file…") && has(&c, "Choose a file…"));
+    r.open().query = "nothing like this".into();
+    let c = r.settle("searching for nothing");
+    assert!(!has(&c, "1 min") && !has(&c, "Change password"));
+
+    // Leaving Settings forgets the search.
+    r.open().go(View::All);
+    assert!(r.open().query.is_empty());
+}
+
+#[test]
+fn the_tray_menu_does_what_it_says() {
+    use veyl_guard::tray::Pick;
+
+    let mut r = Robot::new((1240.0, 800.0));
+    r.app.start_demo();
+    r.wait();
+    let look = r.app.tray_look();
+    assert!(look.open && look.can_lock && look.first == "Open Veyl");
+    assert!(look.tip.starts_with("Veyl · open, locks in"), "{}", look.tip);
+
+    let private = r.app.settings.private_window;
+    r.app.picked(Pick::Toggle(2));
+    assert_ne!(r.app.settings.private_window, private);
+    assert_eq!(r.app.tray_look().toggles[2].1, !private);
+
+    // Turning on the breach check asks first, in Settings.
+    assert!(!r.app.settings.breach_check);
+    r.app.picked(Pick::Toggle(1));
+    assert!(matches!(r.open().modal, Some(Modal::Breach)));
+    assert!(r.open().view == View::Settings);
+    assert_eq!(r.app.settings.settings_group, Group::Online);
+    assert!(!r.app.settings.breach_check, "not before saying yes");
+
+    r.app.picked(Pick::Lock);
+    assert!(matches!(r.app.screen, Screen::Lock(_)));
+    let look = r.app.tray_look();
+    assert!(!look.open && !look.can_lock && look.first == "Unlock Veyl…");
+
+    // Without a tray icon, the X still quits.
+    assert!(r.app.tray.is_none());
+    assert!(!r.app.close_to_tray());
 }

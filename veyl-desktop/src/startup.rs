@@ -102,3 +102,18 @@ pub fn minimize(cc: &eframe::CreationContext<'_>) {
 pub fn minimize(cc: &eframe::CreationContext<'_>) {
     cc.egui_ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Minimized(true));
 }
+
+/// Keeps the window hidden from the start, for a Veyl that lives in the tray.
+#[cfg(windows)]
+pub fn hide(cc: &eframe::CreationContext<'_>) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    if let Ok(RawWindowHandle::Win32(handle)) = cc.window_handle().map(|h| h.as_raw()) {
+        veyl_guard::tray::keep_hidden(handle.hwnd.get());
+    }
+}
+
+#[cfg(not(windows))]
+pub fn hide(cc: &eframe::CreationContext<'_>) {
+    minimize(cc);
+}

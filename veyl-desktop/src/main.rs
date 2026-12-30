@@ -12,12 +12,14 @@ mod import;
 mod lock;
 mod modals;
 mod pwned;
+mod qr;
 mod restore;
 mod settings;
 mod setup;
 mod startup;
 mod theme;
 mod trash;
+mod tray;
 #[cfg(test)]
 mod ui_tests;
 mod vault_view;
@@ -77,10 +79,16 @@ fn main() {
         "Veyl",
         options,
         Box::new(move |cc| {
+            let app = app::Veyl::new(&cc.egui_ctx, root, demo)?;
             if background {
-                startup::minimize(cc);
+                // Into the tray, if there is one to come back from.
+                if app.settings.close_to_tray && app.tray.is_some() {
+                    startup::hide(cc);
+                } else {
+                    startup::minimize(cc);
+                }
             }
-            Ok(Box::new(app::Veyl::new(&cc.egui_ctx, root, demo)?))
+            Ok(Box::new(app))
         }),
     );
     if let Err(e) = started {

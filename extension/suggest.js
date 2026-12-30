@@ -35,13 +35,15 @@ if (!globalThis.veylSuggest) {
 
   /** Login fields, each with its mark. */
   const marks = new Map();
-  /** What each marked field is for: "login", "new" or "code". */
+  /** What each marked field is for: "login", "new", "code", or "setup" for a 2FA QR code. */
   const kinds = new Map();
   /** What background.js said: { show, rows }. */
   let state = null;
   /** The open list: { frame, field, height }. */
   let list = null;
   let asked = 0;
+  /** The QR code whose card opened by itself already. Once is enough. */
+  let offered = null;
   let byKey = false;
   let timer = 0;
 
@@ -72,6 +74,15 @@ if (!globalThis.veylSuggest) {
   /** Puts a mark at the right end of its field, clear of the site's own buttons. */
   function place(field, button) {
     const box = field.getBoundingClientRect();
+    if (kinds.get(field) === "setup") {
+      // Beside the QR code, never on it: a phone may still scan it.
+      const outside = box.right + 6 + MARK <= innerWidth;
+      Object.assign(button.style, {
+        display: "block", left: `${outside ? box.right + 6 : box.right - MARK - 4}px`, top: `${box.top + 4}px`,
+        width: `${MARK}px`, height: `${MARK}px`,
+      });
+      return;
+    }
     const y = box.top + box.height / 2;
     button.style.display = "none";
     const middle = at(field, box.left + box.width / 2, y);
@@ -100,6 +111,7 @@ if (!globalThis.veylSuggest) {
     const { frame, field, height } = list;
     const box = field.getBoundingClientRect();
     if (!field.isConnected || box.width === 0 || box.bottom < 0 || box.top > innerHeight) return close();
+    if (kinds.get(field) === "setup") return placeBeside(frame, box, height);
     const width = Math.min(Math.max(box.width, 300), 420, innerWidth - 16);
     const below = innerHeight - box.bottom - GAP;
     const up = below < height && box.top - GAP > below;
@@ -108,6 +120,21 @@ if (!globalThis.veylSuggest) {
     const next = [left, top, width, height].map((n) => `${Math.round(n)}px`);
     ["left", "top", "width", "height"].forEach((side, i) => {
       // Only when it moved: every change restarts the frame's own checks.
+      if (frame.style[side] !== next[i]) frame.style[side] = next[i];
+    });
+  }
+
+  /** To the right of the QR code if there is room, else under it. */
+  function placeBeside(frame, box, height) {
+    const width = Math.min(380, innerWidth - 16);
+    const right = box.right + GAP + MARK + GAP;
+    const beside = right + width + 8 <= innerWidth;
+    const left = beside ? right : Math.min(Math.max(box.left, 8), Math.max(innerWidth - width - 8, 8));
+    const top = beside
+      ? Math.min(Math.max(box.top, 8), Math.max(innerHeight - height - 8, 8))
+      : box.bottom + GAP;
+    const next = [left, top, width, height].map((n) => `${Math.round(n)}px`);
+    ["left", "top", "width", "height"].forEach((side, i) => {
       if (frame.style[side] !== next[i]) frame.style[side] = next[i];
     });
   }
@@ -139,7 +166,8 @@ if (!globalThis.veylSuggest) {
     const logins = form.loginFields();
     const fresh = form.newSecrets();
     const codes = form.codeFields();
-    if (!logins.length && !fresh.length && !codes.length) {
+    const qr = form.setupCode();
+    if (!logins.length && !fresh.length && !codes.length && !qr) {
       if (marks.size) clear();
       return;
     }
@@ -153,6 +181,7 @@ if (!globalThis.veylSuggest) {
     // Several one-character boxes: one mark, on the first.
     const code = codes.filter((f) => f.maxLength !== 1 || f === codes.find((c) => c.maxLength === 1));
     if (state?.codes || (state?.reachable && !state.open)) code.forEach((f) => kinds.set(f, "code"));
+    if (qr && (state?.rows || (state?.reachable && !state.open))) kinds.set(qr, "setup");
     const fields = [...kinds.keys()];
     if (!fields.length) return clear();
     for (const [field, button] of marks) {
@@ -163,12 +192,17 @@ if (!globalThis.veylSuggest) {
     for (const field of fields) {
       if (marks.has(field)) continue;
       const button = mark(field);
+      if (kinds.get(field) === "setup") button.setAttribute("aria-label", "Add this 2FA key to Veyl");
       marks.set(field, button);
       root.append(button);
     }
     attach();
     placeAll();
     timer ||= setInterval(placeAll, 300);
+    if (qr && kinds.has(qr) && offered !== qr && !list) {
+      offered = qr;
+      open(qr);
+    }
   }
 
   function clear() {
@@ -192,12 +226,15 @@ if (!globalThis.veylSuggest) {
     frame.src = `${chrome.runtime.getURL("suggest.html")}?kind=${kind}`;
     // A first guess. The frame says how tall it is once it knows.
     const rows = kind === "new" ? 1 : kind === "code" ? state.codes : state.rows;
-    list = { frame, field, height: rows ? 106 + 70 * Math.min(rows, 4) : 166 };
+    const note = kind === "setup" ? 44 : 0;
+    list = { frame, field, height: (rows ? 106 + 70 * Math.min(rows, 4) : 166) + note };
     placeList();
     root.append(frame);
     form.choose(field);
     status.textContent =
-      kind === "new"
+      kind === "setup"
+        ? "Veyl can keep the 2FA codes for this site. Press the down arrow to choose a login."
+        : kind === "new"
         ? "Veyl can suggest a new password. Press the down arrow to see it."
         : kind === "code"
           ? "Veyl 2FA codes. Press the down arrow to choose one."

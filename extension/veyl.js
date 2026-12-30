@@ -65,16 +65,27 @@ export async function fill(page, id) {
 }
 
 /** Fetches the current 2FA code of one entry and fills it in. Resolves to "" or what went wrong. */
-export async function fillCode(page, id) {
+export async function fillCode(page, id, setup = false) {
   const reply = await ask({ type: "code", id, url: page.url });
   if (reply.type !== "code") return explain(reply);
+  return putCode(page, reply.code, setup);
+}
+
+/** Puts a code in. Resolves to "" or what went wrong. */
+export async function putCode(page, code, setup = false) {
   try {
-    const done = await inPage(page, (c) => globalThis.veylForm.fillCode(c), [reply.code]);
+    const done = await inPage(page, (c, s) => globalThis.veylForm.fillCode(c, s), [code, setup]);
     return done ? "" : "No box for the code found on this page";
   } catch {
     return "The page changed. Try again.";
   }
 }
+
+/** What a 2FA setup page shows: its QR code's picture, if it can be read, and text that may be the key. */
+export const readSetup = (page) =>
+  inPage(page, () => ({ picture: globalThis.veylForm.setupPicture(), keys: globalThis.veylForm.setupKeys() })).catch(
+    () => null,
+  );
 
 /** Fills a new password in. Resolves to the username typed beside it, or null. */
 export const fillNew = (page, password) =>
@@ -86,6 +97,8 @@ export function explain(reply) {
       return "Veyl is locked";
     case "approve":
       return "One more step";
+    case "has_key":
+      return "That login has a 2FA key already";
     case "not_running":
       return "Veyl is not running";
     case "not_connected":

@@ -9,7 +9,8 @@ More info, then Run anyway.
 
 Add it to Chrome or Edge
 
-1. Start Veyl, unlock your vault, and in Settings turn on Browser extension.
+1. Start Veyl, unlock your vault, and in Settings, under Browser & online, turn on
+   Browser extension.
 2. Choose Show folder next to it. The folder called "extension" is the one you
    need.
 3. In Chrome open chrome://extensions, or in Edge edge://extensions.
@@ -29,14 +30,16 @@ After any later update, press the round arrow on Veyl's card there.
 
 Keep a backup
 
-Veyl makes an encrypted copy each day. In Settings, under Backups, add a second
-folder on a USB drive or in OneDrive, so that a broken PC does not take your
-vault with it.
+Veyl makes an encrypted copy each day. In Settings, under Your data, choose
+Second folder next to Backups and pick a USB drive or OneDrive, so that a broken PC
+does not take your vault with it.
 
 
 Have it ready when you sign in
 
-In Settings, turn on Start with Windows. Veyl then opens minimized and locked.
+In Settings, under App & look, turn on Start with Windows. Veyl then waits in
+the tray by the clock, locked. Its X hides it there too: quit it from the tray
+icon's menu.
 
 
 Use it

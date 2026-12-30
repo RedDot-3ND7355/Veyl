@@ -184,9 +184,119 @@ globalThis.veylForm ??= (() => {
     return { username: name?.value || kept?.value || "" };
   }
 
+  // ---- 2FA setup pages ----
+
+  const TWO_FACTOR = /authenticator|two.?factor|2fa|two.?step|2.?step|multi.?factor|mfa|one.?time (?:code|password)|totp/i;
+  const QR_HINT = /qr|totp|otp|2fa|mfa|authenticator/i;
+
+  // Reading the page's text costs a layout, so not on every change.
+  let about2fa = { url: "", at: 0, yes: false };
+  function aboutTwoFactor() {
+    if (about2fa.url !== location.href || Date.now() - about2fa.at > 3000) {
+      const yes = TWO_FACTOR.test(document.body?.innerText.slice(0, 20_000) ?? "");
+      about2fa = { url: location.href, at: Date.now(), yes };
+    }
+    return about2fa.yes;
+  }
+
+  /** Every element matching `selector`, inside web components too. */
+  function everywhere(selector) {
+    const found = [];
+    const collect = (root) => {
+      found.push(...root.querySelectorAll(selector));
+      for (const el of root.querySelectorAll("*")) if (el.shadowRoot) collect(el.shadowRoot);
+    };
+    collect(document);
+    return found;
+  }
+
+  /**
+   * The QR code of a 2FA setup page: a square picture, on a page that talks
+   * about authenticator apps or 2FA. The likeliest one, or null.
+   */
+  function setupCode() {
+    const squares = everywhere("img, canvas, svg").filter((el) => {
+      if (el instanceof SVGElement && !(el instanceof SVGSVGElement)) return false;
+      if (el instanceof SVGSVGElement && el.ownerSVGElement) return false;
+      const { width, height } = el.getBoundingClientRect();
+      return (
+        width >= 80 && width <= 640 && Math.abs(width - height) <= width * 0.08 &&
+        el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+      );
+    });
+    if (!squares.length || !aboutTwoFactor()) return null;
+    const about = (el) => `${el.id} ${el.className?.baseVal ?? el.className} ${el.getAttribute("alt") ?? ""} ${el.getAttribute("src")?.slice(0, 200) ?? ""} ${el.getAttribute("aria-label") ?? ""}`;
+    const score = (el) => (QR_HINT.test(about(el)) ? 1e6 : 0) + el.getBoundingClientRect().width;
+    return squares.sort((a, b) => score(b) - score(a))[0];
+  }
+
+  /** Text on the page that may be the setup key: otpauth links, and lone groups of base32. */
+  function setupKeys() {
+    const keys = new Set();
+    // Sites show the key in a read-only box at most. Never a password box.
+    for (const el of everywhere("[href^='otpauth:' i], input[readonly]:not([type=password])")) {
+      const text = (el.getAttribute("href") ?? el.value ?? "").trim();
+      if (/^otpauth:\/\//i.test(text) || looksLikeKey(text)) keys.add(text);
+    }
+    const walk = document.createTreeWalker(document.body ?? document, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(), n = 0; node && n < 20_000 && keys.size < 5; node = walk.nextNode(), n++) {
+      const text = node.data.trim();
+      if (text.length >= 16 && text.length <= 200 && (looksLikeKey(text) || /^otpauth:\/\//i.test(text))) keys.add(text);
+    }
+    // Links first: they say which account they are for.
+    return [...keys].sort((a, b) => /^otpauth:/i.test(b) - /^otpauth:/i.test(a)).slice(0, 5);
+  }
+
+  /**
+   * At least 16 base32 letters, alone in their element. Words are base32 too,
+   * so it also needs a digit, which nearly every real key has, or to be one
+   * unbroken run of capitals.
+   */
+  function looksLikeKey(text) {
+    const bare = text.replace(/[\s-]/g, "").replace(/=+$/, "");
+    if (bare.length < 16 || bare.length > 128 || !/^[a-z2-7]+$/i.test(bare)) return false;
+    const spread = /^[a-z2-7]+(?:[ -][a-z2-7]+)*=*$/i.test(text);
+    return spread && (/[2-7]/.test(bare) || (bare === text && bare === bare.toUpperCase()));
+  }
+
+  /**
+   * The QR code's picture, as the page can give it: a PNG data URL, or the
+   * SVG's text. Null for pictures from other sites, which the page may not read.
+   */
+  function setupPicture() {
+    const el = setupCode();
+    if (!el) return null;
+    try {
+      if (el instanceof HTMLCanvasElement) return { data: el.toDataURL("image/png") };
+      if (el instanceof HTMLImageElement) {
+        const canvas = document.createElement("canvas");
+        canvas.width = el.naturalWidth;
+        canvas.height = el.naturalHeight;
+        canvas.getContext("2d").drawImage(el, 0, 0);
+        return { data: canvas.toDataURL("image/png") };
+      }
+      const copy = el.cloneNode(true);
+      const { width, height } = el.getBoundingClientRect();
+      copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      copy.setAttribute("width", width);
+      copy.setAttribute("height", height);
+      copy.style.color = getComputedStyle(el).color;
+      return { svg: new XMLSerializer().serializeToString(copy) };
+    } catch {
+      return null;
+    }
+  }
+
   /** Puts a 2FA code in, spread over one-character boxes if the site uses those. */
-  function fillCode(code) {
-    const all = codeFields();
+  function fillCode(code, setup = false) {
+    let all = codeFields();
+    // Setup pages often name the box only "code".
+    if (!all.length && setup) {
+      const about = (el) => `${el.name} ${el.id} ${el.getAttribute("aria-label") ?? ""} ${el.placeholder} ${el.labels?.[0]?.textContent ?? ""}`;
+      all = inputs()
+        .filter(usable)
+        .filter((el) => ["text", "tel", "number"].includes(el.type) && (el.inputMode === "numeric" || /code|token|pin/i.test(about(el))));
+    }
     const field = chosen?.isConnected && all.includes(chosen) ? chosen : all[0];
     chosen = null;
     if (!field || !code) return false;
@@ -202,5 +312,8 @@ globalThis.veylForm ??= (() => {
     chosen = el;
   };
 
-  return { fill, fillNew, fillCode, read, asksForPassword, loginFields, newSecrets, codeFields, choose };
+  return {
+    fill, fillNew, fillCode, read, asksForPassword, loginFields, newSecrets, codeFields, choose,
+    setupCode, setupKeys, setupPicture,
+  };
 })();

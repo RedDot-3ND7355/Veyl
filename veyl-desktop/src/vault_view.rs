@@ -13,8 +13,8 @@ use crate::{
     entry_panel::{Generator, Panel},
     icons::{self, Icon},
     modals::Modal,
-    settings::{Motion, Sort},
-    startup,
+    pwned::{News, Standing},
+    settings::{Group, Motion, Sort},
     theme::*,
     widgets::{self, button, icon_button_at, segments, Field, Kind},
 };
@@ -44,8 +44,6 @@ pub struct Open {
     pub leave: Option<Leave>,
     /// Asked of the keychain only when it may have changed.
     pub pin_on: Option<bool>,
-    /// Read again each time Settings opens, as Task Manager can change it.
-    pub starts_up: Option<bool>,
     /// How old the last backups are, in words. Read when Settings opens.
     pub backups: Option<String>,
     pub empty_sure: bool,
@@ -80,7 +78,6 @@ impl Open {
             modal: None,
             leave: None,
             pin_on: None,
-            starts_up: None,
             backups: None,
             empty_sure: false,
             focus_search: false,
@@ -96,7 +93,6 @@ impl Open {
             self.review = None;
         }
         self.view = view;
-        self.starts_up = None;
         self.backups = None;
         self.empty_sure = false;
         self.query.clear();
@@ -182,8 +178,20 @@ impl Veyl {
         }
         if self.settings.breach_check {
             let open = &mut *open;
-            if let Some(problem) = open.breaches.poll(ui.ctx(), &open.vault, &mut open.health) {
-                self.say(problem);
+            match open.breaches.poll(ui.ctx(), &open.vault, &mut open.health) {
+                Some(News::Failed(why)) => self.say(why),
+                Some(News::Done { checked, found: 0 }) => self.say(format!(
+                    "All clear: none of your {} are in known breaches",
+                    passwords(checked)
+                )),
+                Some(News::Done { found, .. }) => {
+                    let text = match found {
+                        1 => "1 password was found in breaches".to_owned(),
+                        n => format!("{n} passwords were found in breaches"),
+                    };
+                    self.say_with(text, "Show them", View::Attention);
+                }
+                None => {}
             }
         }
         let area = ui.available_rect_before_wrap().shrink(16.0);
@@ -269,7 +277,8 @@ impl Veyl {
     fn shortcuts(&mut self, ui: &Ui, open: &mut Open) {
         let hit = |key| ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
         if hit(Key::F) {
-            if matches!(open.view, View::Settings | View::Trash | View::Import) {
+            // Settings has a search of its own.
+            if matches!(open.view, View::Trash | View::Import) {
                 open.go(View::All);
             }
             open.focus_search = true;
@@ -613,92 +622,102 @@ impl Veyl {
     }
 
     fn settings_view(&mut self, ui: &mut Ui, open: &mut Open) {
-        widgets::text(ui, "Settings", title(23.0), TEXT);
-        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let w = ui.available_width();
+            let at = ui.cursor().left_center() + vec2(0.0, 22.0);
+            widgets::line(ui, at, Align2::LEFT_CENTER, w - 320.0, "Settings", title(23.0), TEXT);
+            ui.add_space((w - 300.0).max(0.0));
+            let r = ui.allocate_ui(vec2(300.0, 44.0), |ui| {
+                let field = Field {
+                    label: "Search settings",
+                    hint: "Search settings",
+                    show_label: false,
+                    ..Default::default()
+                };
+                field.show(ui, Id::unique("settings search"), &mut open.query)
+            });
+            if std::mem::take(&mut open.focus_search) {
+                r.inner.request_focus();
+            }
+        });
+        ui.add_space(10.0);
+        let mut find = Find::new(self.settings.settings_group, &open.query);
+        ui.horizontal_top(|ui| {
+            let list = vec2(212.0, ui.available_height());
+            ui.allocate_ui_with_layout(list, egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                for group in Group::ALL {
+                    let on = !find.searching() && group == find.group;
+                    if group_button(ui, on, group) {
+                        self.settings.settings_group = group;
+                        open.query.clear();
+                        self.save_settings();
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            ui.vertical(|ui| self.settings_rows(ui, open, &mut find));
+        });
+    }
+
+    fn settings_rows(&mut self, ui: &mut Ui, open: &mut Open, find: &mut Find) {
+        let heading = match find.searching() {
+            true => format!("Settings matching \u{201c}{}\u{201d}", open.query.trim()),
+            false => find.group.name().to_owned(),
+        };
+        widgets::text(ui, heading, title(18.0), TEXT);
+        ui.add_space(2.0);
         ScrollArea::vertical().id_salt("settings").auto_shrink(false).show(ui, |ui| {
             let width = (ui.available_width() - 14.0).min(760.0);
             let mut changed = false;
-            let lock = &mut self.settings.lock_minutes;
-            setting(ui, width, "Auto-lock", "Lock after this long without activity.", |ui| {
-                changed |= segments(ui, lock, &[(1, "1 min"), (5, "5 min"), (15, "15 min")]);
-            });
-            let clip = &mut self.settings.clipboard_seconds;
-            setting(
-                ui,
-                width,
-                "Clear clipboard",
-                "Wipe anything you copy after this long.",
-                |ui| {
-                    changed |= segments(ui, clip, &[(10, "10s"), (20, "20s"), (60, "60s")]);
-                },
-            );
-            if cfg!(windows) {
-                let with = &mut self.settings.lock_with_system;
-                let about = "Lock at once when the screen locks or the computer sleeps.";
-                setting(ui, width, "Lock with Windows", about, |ui| {
-                    changed |= segments(ui, with, &[(true, "On"), (false, "Off")]);
-                });
-                let about = "Veyl opens minimized and locked when you sign in.";
-                setting(ui, width, "Start with Windows", about, |ui| {
-                    let on = open.starts_up.get_or_insert_with(startup::is_on);
-                    if segments(ui, on, &[(true, "On"), (false, "Off")]) {
-                        if let Err(e) = startup::set(*on) {
-                            open.starts_up = None;
-                            self.say(format!("Windows did not allow that: {e}"));
-                        }
-                    }
+
+            let about = "Lock after this long without activity.";
+            if let Some(tag) = find.wants(Group::Locking, "Auto-lock", about) {
+                let lock = &mut self.settings.lock_minutes;
+                setting(ui, width, tag, "Auto-lock", about, |ui| {
+                    changed |= segments(ui, lock, &[(1, "1 min"), (5, "5 min"), (15, "15 min")]);
                 });
             }
-            let zoom = &mut self.settings.zoom;
-            setting(
-                ui,
-                width,
-                "Text size",
-                "Makes everything larger. Ctrl and + or - work too.",
-                |ui| {
-                    changed |=
-                        segments(ui, zoom, &[(1.0, "Normal"), (1.15, "Large"), (1.3, "Largest")]);
-                },
-            );
-            let motion = &mut self.settings.motion;
-            setting(ui, width, "Animations", "Auto follows your system's setting.", |ui| {
-                let options =
-                    [(Motion::System, "Auto"), (Motion::Full, "On"), (Motion::Reduced, "Off")];
-                changed |= segments(ui, motion, &options);
-            });
-            let private = &mut self.settings.private_window;
+            let about = "Lock at once when the screen locks or the computer sleeps.";
+            if cfg!(windows) {
+                if let Some(tag) = find.wants(Group::Locking, "Lock with Windows", about) {
+                    let with = &mut self.settings.lock_with_system;
+                    setting(ui, width, tag, "Lock with Windows", about, |ui| {
+                        changed |= segments(ui, with, &[(true, "On"), (false, "Off")]);
+                    });
+                }
+            }
+            let about = "Wipe anything you copy after this long.";
+            if let Some(tag) = find.wants(Group::Locking, "Clear clipboard", about) {
+                let clip = &mut self.settings.clipboard_seconds;
+                setting(ui, width, tag, "Clear clipboard", about, |ui| {
+                    changed |= segments(ui, clip, &[(10, "10s"), (20, "20s"), (60, "60s")]);
+                });
+            }
             let about = "Keeps Veyl out of screenshots, recordings and screen sharing.";
-            setting(ui, width, "Hide from screen capture", about, |ui| {
-                changed |= segments(ui, private, &[(true, "On"), (false, "Off")]);
-            });
-            if changed {
-                self.apply_settings();
-                self.save_settings();
+            if let Some(tag) = find.wants(Group::Locking, "Hide from screen capture", about) {
+                let private = &mut self.settings.private_window;
+                setting(ui, width, tag, "Hide from screen capture", about, |ui| {
+                    changed |= segments(ui, private, &[(true, "On"), (false, "Off")]);
+                });
             }
 
             let info = open.vault.info();
-            let (dir, store) = (&self.place.dir, &*self.place.store);
-            let pin_on = *open.pin_on.get_or_insert_with(|| {
-                pin::status(dir, info.id, store).is_ok_and(|s| s != pin::Status::Off)
-            });
-            let about = "Works on this device only. Your master password still protects the vault.";
-            setting(ui, width, "PIN quick unlock", about, |ui| {
-                let label = if pin_on { "Change PIN" } else { "Set a PIN" };
-                if button(ui, label, Kind::Plain, None).clicked() {
-                    open.modal = Some(Modal::pin());
-                }
-                if pin_on && button(ui, "Turn off", Kind::Plain, None).clicked() {
-                    open.pin_on = None;
-                    match pin::disable(&self.place.dir, info.id, &*self.place.store) {
-                        Ok(()) => self.say("PIN unlock is off"),
-                        Err(e) => self.say(e.to_string()),
+            let about = "Changing it turns off quick unlock and replaces the recovery code.";
+            if let Some(tag) = find.wants(Group::Unlock, "Master password", about) {
+                setting(ui, width, tag, "Master password", about, |ui| {
+                    if button(ui, "Change password", Kind::Plain, None).clicked() {
+                        open.modal = Some(Modal::password(false));
                     }
-                }
-            });
-            if crate::hello::available() && self.home.is_none() {
-                let about = "Unlock with your face, fingerprint or Windows PIN. Safer than the \
-                             PIN above, because Windows itself checks that it is you.";
-                setting(ui, width, "Windows Hello", about, |ui| {
+                });
+            }
+            let about = "Unlock with your face, fingerprint or Windows PIN. Safer than a Veyl \
+                         PIN, because Windows itself checks that it is you.";
+            let hello_here = crate::hello::available() && self.home.is_none();
+            if let Some(tag) =
+                find.wants(Group::Unlock, "Windows Hello", about).filter(|_| hello_here)
+            {
+                setting(ui, width, tag, "Windows Hello", about, |ui| {
                     if hello::is_on(&self.place.dir, info.id) {
                         if button(ui, "Turn off", Kind::Plain, None).clicked() {
                             match hello::disable(&self.place.dir, info.id, &crate::hello::Hello) {
@@ -721,6 +740,102 @@ impl Veyl {
                     }
                 });
             }
+            let about = "Works on this device only. Your master password still protects the vault.";
+            if let Some(tag) = find.wants(Group::Unlock, "PIN quick unlock", about) {
+                let (dir, store) = (&self.place.dir, &*self.place.store);
+                let pin_on = *open.pin_on.get_or_insert_with(|| {
+                    pin::status(dir, info.id, store).is_ok_and(|s| s != pin::Status::Off)
+                });
+                setting(ui, width, tag, "PIN quick unlock", about, |ui| {
+                    let label = if pin_on { "Change PIN" } else { "Set a PIN" };
+                    if button(ui, label, Kind::Plain, None).clicked() {
+                        open.modal = Some(Modal::pin());
+                    }
+                    if pin_on && button(ui, "Turn off", Kind::Plain, None).clicked() {
+                        open.pin_on = None;
+                        match pin::disable(&self.place.dir, info.id, &*self.place.store) {
+                            Ok(()) => self.say("PIN unlock is off"),
+                            Err(e) => self.say(e.to_string()),
+                        }
+                    }
+                });
+            }
+            let has_code = info.has_recovery_code;
+            let about = if has_code {
+                "You have one. Making a new code cancels the old one."
+            } else {
+                "The only way back in if you forget your master password."
+            };
+            if let Some(tag) = find.wants(Group::Unlock, "Recovery code", about) {
+                setting(ui, width, tag, "Recovery code", about, |ui| {
+                    let label = if has_code { "Make a new one" } else { "Make a code" };
+                    if button(ui, label, Kind::Plain, None).clicked() {
+                        open.leave = Some(Leave::Work(
+                            "Making a recovery code",
+                            Box::new(|open| match open.vault.create_recovery_code() {
+                                Ok(code) => {
+                                    open.modal = Some(crate::setup::show_code(&code));
+                                    None
+                                }
+                                Err(e) => Some(e.to_string()),
+                            }),
+                        ));
+                    }
+                    if has_code && button(ui, "Remove", Kind::Plain, None).clicked() {
+                        match open.vault.remove_recovery_code() {
+                            Ok(()) => self.say("The recovery code no longer works"),
+                            Err(e) => self.say(e.to_string()),
+                        }
+                    }
+                });
+            }
+
+            let about = "Fill and save logins in Chrome and Edge while a vault is open.";
+            if let Some(tag) = find.wants(Group::Online, "Browser extension", about) {
+                let mut browser = self.bridge.is_some();
+                setting(ui, width, tag, "Browser extension", about, |ui| {
+                    let folder = crate::browser::extension_folder().filter(|_| browser);
+                    if let Some(folder) = folder {
+                        // For "Load unpacked", until the extension is in a store.
+                        if button(ui, "Show folder", Kind::Plain, None).clicked() {
+                            if let Err(e) = crate::browser::show_folder(&folder) {
+                                self.say(format!("{}: {e}", folder.display()));
+                            }
+                        }
+                    }
+                    if !open.vault.browsers().is_empty() || !self.refused.is_empty() {
+                        // Each browser then has to ask again.
+                        if button(ui, "Forget browsers", Kind::Plain, None).clicked() {
+                            open.vault.forget_browsers();
+                            self.refused.clear();
+                            if self.save(open) {
+                                self.say("Browsers have to ask again");
+                            }
+                        }
+                    }
+                    if segments(ui, &mut browser, &[(true, "On"), (false, "Off")]) {
+                        self.set_browser(browser);
+                    }
+                });
+            }
+            let about = "Looks for your passwords in lists leaked by hacked websites. The only \
+                         feature that goes online, so it stays off until you turn it on.";
+            if let Some(tag) = find.wants(Group::Online, "Check for breached passwords", about) {
+                let note = self
+                    .settings
+                    .breach_check
+                    .then(|| open.breaches.standing(&open.vault, &open.health))
+                    .flatten()
+                    .map(breach_note);
+                let name = "Check for breached passwords";
+                setting_with(ui, width, tag, name, about, note, |ui| {
+                    let mut on = self.settings.breach_check;
+                    if segments(ui, &mut on, &[(true, "On"), (false, "Off")]) {
+                        self.set_breach_check(open, on);
+                    }
+                });
+            }
+
             if self.home.is_none() {
                 let last = open
                     .backups
@@ -741,112 +856,83 @@ impl Veyl {
                     })
                     .clone();
                 let about = format!("A copy each day, encrypted like the vault. {last}");
-                setting(ui, width, "Backups", &about, |ui| {
-                    if button(ui, "Restore", Kind::Plain, None).clicked() {
-                        open.leave = Some(Leave::Restore);
-                    }
-                    if button(ui, "Second folder", Kind::Plain, None).clicked() {
-                        let now = self.settings.backup_folder.as_ref();
-                        let path = now.map(|p| p.display().to_string()).unwrap_or_default();
-                        open.modal = Some(Modal::Folder { path, error: String::new() });
-                    }
-                });
+                if let Some(tag) = find.wants(Group::Data, "Backups", &about) {
+                    setting(ui, width, tag, "Backups", &about, |ui| {
+                        if button(ui, "Restore", Kind::Plain, None).clicked() {
+                            open.leave = Some(Leave::Restore);
+                        }
+                        if button(ui, "Second folder", Kind::Plain, None).clicked() {
+                            let now = self.settings.backup_folder.as_ref();
+                            let path = now.map(|p| p.display().to_string()).unwrap_or_default();
+                            open.modal = Some(Modal::Folder { path, error: String::new() });
+                        }
+                    });
+                }
             }
             let about = "From Chrome, Edge, Firefox, Bitwarden, 1Password, KeePassXC or any CSV \
                          file. You see every login, and which are already saved, before \
                          anything is added.";
-            setting(ui, width, "Import logins", about, |ui| {
-                if button(ui, "Choose a file…", Kind::Primary, None).clicked() {
-                    self.choose_import(open);
-                }
-            });
+            if let Some(tag) = find.wants(Group::Data, "Import logins", about) {
+                setting(ui, width, tag, "Import logins", about, |ui| {
+                    if button(ui, "Choose a file…", Kind::Primary, None).clicked() {
+                        self.choose_import(open);
+                    }
+                });
+            }
             let about = "Saves every entry to a CSV file that most password managers can read. \
                          The file is not encrypted, so Veyl asks for your master password first.";
-            setting(ui, width, "Export", about, |ui| {
-                if button(ui, "Export to a CSV file…", Kind::Plain, None).clicked() {
-                    open.modal = Some(Modal::export(String::new()));
-                }
-            });
-            let about = "Looks for your passwords in lists leaked by hacked websites. The only \
-                         feature that goes online, so it stays off until you turn it on.";
-            setting(ui, width, "Check for breached passwords", about, |ui| {
-                let mut on = self.settings.breach_check;
-                if segments(ui, &mut on, &[(true, "On"), (false, "Off")]) {
-                    if on {
-                        open.modal = Some(Modal::Breach);
-                    } else {
-                        self.settings.breach_check = false;
-                        open.breaches = Default::default();
-                        open.health.forget_breaches();
-                        self.save_settings();
+            if let Some(tag) = find.wants(Group::Data, "Export", about) {
+                setting(ui, width, tag, "Export", about, |ui| {
+                    if button(ui, "Export to a CSV file…", Kind::Plain, None).clicked() {
+                        open.modal = Some(Modal::export(String::new()));
                     }
-                }
-            });
-            let mut browser = self.bridge.is_some();
-            let about = "Fill and save logins in Chrome and Edge while a vault is open.";
-            setting(ui, width, "Browser extension", about, |ui| {
-                let folder = crate::browser::extension_folder().filter(|_| browser);
-                if let Some(folder) = folder {
-                    // For "Load unpacked", until the extension is in a store.
-                    if button(ui, "Show folder", Kind::Plain, None).clicked() {
-                        if let Err(e) = crate::browser::show_folder(&folder) {
-                            self.say(format!("{}: {e}", folder.display()));
+                });
+            }
+
+            if cfg!(windows) {
+                let about = if self.settings.close_to_tray {
+                    "Veyl starts in the tray, locked, when you sign in."
+                } else {
+                    "Veyl opens minimized and locked when you sign in."
+                };
+                if let Some(tag) = find.wants(Group::App, "Start with Windows", about) {
+                    setting(ui, width, tag, "Start with Windows", about, |ui| {
+                        let mut on = self.starts_with_windows();
+                        if segments(ui, &mut on, &[(true, "On"), (false, "Off")]) {
+                            self.set_starts_with_windows(on);
                         }
-                    }
+                    });
                 }
-                if !open.vault.browsers().is_empty() || !self.refused.is_empty() {
-                    // Each browser then has to ask again.
-                    if button(ui, "Forget browsers", Kind::Plain, None).clicked() {
-                        open.vault.forget_browsers();
-                        self.refused.clear();
-                        if self.save(open) {
-                            self.say("Browsers have to ask again");
-                        }
-                    }
+                let about = "The X keeps Veyl running by the clock, off the taskbar. Quit it \
+                             from the tray icon's menu.";
+                if let Some(tag) = find.wants(Group::App, "Close to tray", about) {
+                    let tray = &mut self.settings.close_to_tray;
+                    setting(ui, width, tag, "Close to tray", about, |ui| {
+                        changed |= segments(ui, tray, &[(true, "On"), (false, "Off")]);
+                    });
                 }
-                if segments(ui, &mut browser, &[(true, "On"), (false, "Off")]) {
-                    self.set_browser(browser);
-                }
-            });
-            let about = "Changing it turns off quick unlock and replaces the recovery code.";
-            setting(ui, width, "Master password", about, |ui| {
-                if button(ui, "Change password", Kind::Plain, None).clicked() {
-                    open.modal = Some(Modal::password(false));
-                }
-            });
-            let has_code = info.has_recovery_code;
-            let about = if has_code {
-                "You have one. Making a new code cancels the old one."
-            } else {
-                "The only way back in if you forget your master password."
-            };
-            setting(ui, width, "Recovery code", about, |ui| {
-                let label = if has_code { "Make a new one" } else { "Make a code" };
-                if button(ui, label, Kind::Plain, None).clicked() {
-                    open.leave = Some(Leave::Work(
-                        "Making a recovery code",
-                        Box::new(|open| match open.vault.create_recovery_code() {
-                            Ok(code) => {
-                                open.modal = Some(crate::setup::show_code(&code));
-                                None
-                            }
-                            Err(e) => Some(e.to_string()),
-                        }),
-                    ));
-                }
-                if has_code && button(ui, "Remove", Kind::Plain, None).clicked() {
-                    match open.vault.remove_recovery_code() {
-                        Ok(()) => self.say("The recovery code no longer works"),
-                        Err(e) => self.say(e.to_string()),
-                    }
-                }
-            });
-            setting(
-                ui,
-                width,
-                "This profile",
-                "Its name and colour, or delete it for good.",
-                |ui| {
+            }
+            let about = "Makes everything larger. Ctrl and + or - work too.";
+            if let Some(tag) = find.wants(Group::App, "Text size", about) {
+                let zoom = &mut self.settings.zoom;
+                setting(ui, width, tag, "Text size", about, |ui| {
+                    changed |=
+                        segments(ui, zoom, &[(1.0, "Normal"), (1.15, "Large"), (1.3, "Largest")]);
+                });
+            }
+            let about = "Auto follows your system's setting.";
+            if let Some(tag) = find.wants(Group::App, "Animations", about) {
+                let motion = &mut self.settings.motion;
+                setting(ui, width, tag, "Animations", about, |ui| {
+                    let options =
+                        [(Motion::System, "Auto"), (Motion::Full, "On"), (Motion::Reduced, "Off")];
+                    changed |= segments(ui, motion, &options);
+                });
+            }
+
+            let about = "Its name and colour, or delete it for good.";
+            if let Some(tag) = find.wants(Group::Profile, "This profile", about) {
+                setting(ui, width, tag, "This profile", about, |ui| {
                     if button(ui, "Edit", Kind::Plain, None).clicked() {
                         open.modal = Some(Modal::Profile {
                             name: info.name.clone(),
@@ -856,18 +942,138 @@ impl Veyl {
                     if button(ui, "Delete", Kind::Danger, None).clicked() {
                         open.modal = Some(Modal::Delete { typed: String::new() });
                     }
-                },
-            );
-            ui.add_space(6.0);
-            let place = format!("Vaults are kept in {}", self.place.root.display());
-            widgets::text(ui, place, body(14.0), SOFT);
-            let keys = "Shortcuts: Ctrl+F search, Ctrl+N new entry, Ctrl+L lock, Esc close.";
-            widgets::text(ui, keys, body(14.0), SOFT);
+                });
+            }
+
+            if changed {
+                self.apply_settings();
+                self.save_settings();
+            }
+            if find.shown == 0 {
+                let none = "No setting matches that. Try a word like lock, backup or browser.";
+                widgets::text(ui, none, body(14.5), SOFT);
+            }
+            if !find.searching() && find.group == Group::Profile {
+                ui.add_space(6.0);
+                let place = format!("Vaults are kept in {}", self.place.root.display());
+                widgets::text(ui, place, body(14.0), SOFT);
+                let keys = "Shortcuts: Ctrl+F search, Ctrl+N new entry, Ctrl+L lock, Esc close.";
+                widgets::text(ui, keys, body(14.0), SOFT);
+            }
         });
+    }
+
+    /// From Settings or the tray. Turning it on asks first, as it goes online.
+    pub fn set_breach_check(&mut self, open: &mut Open, on: bool) {
+        if on {
+            open.modal = Some(Modal::Breach);
+        } else {
+            self.settings.breach_check = false;
+            open.breaches = Default::default();
+            open.health.forget_breaches();
+            self.save_settings();
+        }
     }
 }
 
-fn setting(ui: &mut Ui, width: f32, name: &str, about: &str, controls: impl FnOnce(&mut Ui)) {
+/// The line under the breach check: how the last one went.
+fn breach_note(standing: Standing) -> (String, Color32) {
+    match standing {
+        Standing::Checking(n) => (format!("Checking {}…", passwords(n)), SOFT),
+        Standing::Failed => {
+            ("Couldn't reach the breach check. Trying again in 10 minutes.".into(), WARN)
+        }
+        Standing::Done { checked, found, at } => {
+            let what = match found {
+                0 => "None found in breaches.".to_owned(),
+                1 => "1 found in breaches.".to_owned(),
+                n => format!("{n} found in breaches."),
+            };
+            let tone = if found == 0 { GOOD } else { DANGER };
+            (format!("Checked {} {}. {what}", passwords(checked), ago(at)), tone)
+        }
+    }
+}
+
+/// Which settings show: one group's, or those matching a search in any group.
+struct Find {
+    group: Group,
+    words: String,
+    shown: usize,
+}
+
+impl Find {
+    fn new(group: Group, query: &str) -> Self {
+        Self { group, words: query.trim().to_lowercase(), shown: 0 }
+    }
+
+    fn searching(&self) -> bool {
+        !self.words.is_empty()
+    }
+
+    /// None if this setting is not shown, else the tag to show beside its
+    /// name: its group's, while searching.
+    fn wants(&mut self, group: Group, name: &str, about: &str) -> Option<Option<&'static str>> {
+        let hit = if self.searching() {
+            // Each word must start a word there: "lock" finds Auto-lock but
+            // not Unlock.
+            let all = format!("{name} {about} {}", group.name()).to_lowercase();
+            let theirs: Vec<&str> = all.split(|c: char| !c.is_alphanumeric()).collect();
+            self.words.split_whitespace().all(|w| theirs.iter().any(|t| t.starts_with(w)))
+        } else {
+            group == self.group
+        };
+        hit.then(|| {
+            self.shown += 1;
+            self.searching().then(|| group.name())
+        })
+    }
+}
+
+/// One group in the list beside the settings.
+fn group_button(ui: &mut Ui, on: bool, group: Group) -> bool {
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
+    r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, group.name()));
+    let c = accent(ui.ctx());
+    let t = crate::theme::glide(ui.ctx(), r.id.with("on"), on, 0.18);
+    let h = crate::theme::glide(ui.ctx(), r.id, r.hovered() || r.has_focus(), 0.12);
+    let p = ui.painter();
+    p.rect_filled(rect, 12.0, fade(c, 0.16 * t + 0.08 * h));
+    let edge = Stroke::new(1.0, fade(c, (0.55 * t).max(if r.has_focus() { 1.0 } else { 0.0 })));
+    p.rect_stroke(rect, 12.0, edge, StrokeKind::Inside);
+    let w = rect.width() - 28.0;
+    let at = rect.left_center() + vec2(14.0, 0.0);
+    widgets::line(ui, at - vec2(0.0, 1.0), Align2::LEFT_BOTTOM, w, group.name(), title(14.5), TEXT);
+    widgets::line(ui, at + vec2(0.0, 2.0), Align2::LEFT_TOP, w, group.about(), body(12.5), DIM);
+    r.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+fn setting(
+    ui: &mut Ui,
+    width: f32,
+    tag: Option<&str>,
+    name: &str,
+    about: &str,
+    controls: impl FnOnce(&mut Ui),
+) {
+    setting_with(ui, width, tag, name, about, None, controls);
+}
+
+/// "1 password", "42 passwords".
+fn passwords(n: usize) -> String {
+    format!("{n} password{}", if n == 1 { "" } else { "s" })
+}
+
+/// A setting with a line of news under its words, in its own colour.
+fn setting_with(
+    ui: &mut Ui,
+    width: f32,
+    tag: Option<&str>,
+    name: &str,
+    about: &str,
+    note: Option<(String, Color32)>,
+    controls: impl FnOnce(&mut Ui),
+) {
     let id = Id::unique(("setting", name));
     // How wide the controls were last time decides if the words fit beside them.
     let used: f32 = ui.ctx().data(|d| d.get_temp(id)).unwrap_or(200.0);
@@ -875,7 +1081,9 @@ fn setting(ui: &mut Ui, width: f32, name: &str, about: &str, controls: impl FnOn
     let stacked = beside < 230.0;
     let text_width = if stacked { width - 36.0 } else { beside };
     let words = ui.painter().layout(about.into(), body(14.5), SOFT, text_width);
-    let text_height = 26.0 + words.size().y;
+    let note = note.map(|(text, color)| ui.painter().layout(text, body(14.5), color, text_width));
+    let note_height = note.as_ref().map_or(0.0, |n| 8.0 + n.size().y);
+    let text_height = 26.0 + words.size().y + note_height;
     let height = (text_height + 36.0).max(84.0) + if stacked { 52.0 } else { 0.0 };
 
     let min = pos2(ui.cursor().left() + 2.0, ui.cursor().top());
@@ -884,7 +1092,22 @@ fn setting(ui: &mut Ui, width: f32, name: &str, about: &str, controls: impl FnOn
     let top = if stacked { rect.top() + 18.0 } else { rect.center().y - text_height / 2.0 };
     let at = pos2(rect.left() + 18.0, top);
     widgets::line(ui, at, Align2::LEFT_TOP, text_width, name, title(16.0), TEXT);
+    if let Some(tag) = tag {
+        // Which group a search result is in.
+        let named = ui.painter().layout_no_wrap(name.into(), title(16.0), TEXT).size().x;
+        let words = ui.painter().layout_no_wrap(tag.into(), body(12.5), DIM);
+        let pill =
+            Rect::from_min_size(at + vec2(named + 10.0, 1.0), words.size() + vec2(16.0, 4.0));
+        if pill.right() < at.x + text_width {
+            ui.painter().rect_stroke(pill, 99.0, Stroke::new(1.0, LINE), StrokeKind::Inside);
+            ui.painter().galley(pill.min + vec2(8.0, 2.0), words, DIM);
+        }
+    }
+    let below = at + vec2(0.0, 26.0 + words.size().y + 8.0);
     ui.painter().galley(at + vec2(0.0, 26.0), words, SOFT);
+    if let Some(note) = note {
+        ui.painter().galley(below, note, SOFT);
+    }
 
     let mut spot = rect.shrink2(vec2(18.0, 18.0));
     let layout = if stacked {

@@ -1,6 +1,6 @@
 // The list under a login field. Shown in a frame inside a website, so it has to
 // expect that website to be hostile: see `reallySeen`.
-import { ask, explain, fill, fillCode, fillNew, pageIn } from "./veyl.js";
+import { ask, explain, fill, fillCode, fillNew, pageIn, putCode, readSetup } from "./veyl.js";
 
 const $ = (id) => document.getElementById(id);
 const { id: tabId } = await chrome.tabs.getCurrent();
@@ -9,10 +9,14 @@ const tell = (message) =>
   chrome.tabs.sendMessage(tabId, message, { documentId: page.documentId }).catch(() => {});
 const TINTS = ["#ffcf70", "#7ce5b5", "#ff9ccf", "#8fc7ff"];
 let shown = "";
-/** What the field it opened from is for: "login", "new" or "code". */
+/** What the field it opened from is for: "login", "new", "code", or "setup" beside a 2FA QR code. */
 const kind = new URLSearchParams(location.search).get("kind") ?? "login";
 /** The suggested password, while kind is "new": { password, profile, name }. */
 let made = null;
+/** While kind is "setup": the login that has a key already, until Replace. */
+let replacing = null;
+/** While kind is "setup", once the key is in: { item, code, seconds, filled }. */
+let added = null;
 
 // ---- Not being tricked into a click ----
 //
@@ -70,6 +74,13 @@ function row(item, i, titled) {
   li.querySelector("small").textContent = [titled && item.title, used(item.used_at)].filter(Boolean).join(" · ");
   if (kind === "code") li.querySelector("small").textContent = [titled && item.title, "2FA code"].filter(Boolean).join(" · ");
   li.querySelector(".do").textContent = "Fill";
+  if (kind === "setup") {
+    li.querySelector("b").textContent = item.title;
+    li.querySelector("small").textContent = item.username || item.site;
+    li.querySelector(".do").textContent = replacing === item.id ? "Replace" : "Add";
+    li.firstElementChild.onclick = reallySeen(() => addKey(item));
+    return li;
+  }
   li.firstElementChild.onclick = reallySeen(async () => {
     const problem = await (kind === "code" ? fillCode : fill)(page, item.id);
     if (problem) return say(problem);
@@ -77,6 +88,108 @@ function row(item, i, titled) {
   });
   return li;
 }
+
+// ---- 2FA setup pages ----
+
+/** Gives a login the key this page shows, then fills in the first code. */
+async function addKey(item) {
+  const setup = await readSetup(page);
+  if (!setup) return say("The page changed. Try again.");
+  const picture = setup.picture && (await toPng(setup.picture).catch(() => null));
+  const replace = replacing === item.id;
+  const reply = await ask({ type: "add_key", id: item.id, url: page.url, picture, keys: setup.keys, replace });
+  if (reply.type === "has_key") {
+    replacing = item.id;
+    shown = "";
+    await refresh();
+    return say(`${item.title} has a 2FA key already. Choose Replace to use the one on this page instead.`);
+  }
+  if (reply.type !== "code") return say(explain(reply));
+  const problem = await putCode(page, reply.code, true);
+  added = { item, code: reply.code, seconds: reply.seconds_left, filled: !problem };
+  showAdded();
+}
+
+/** The QR code as a PNG in base64, on white, large enough to read. */
+async function toPng(picture) {
+  let source;
+  let url = "";
+  if (picture.data?.startsWith("data:image/")) {
+    const bytes = Uint8Array.from(atob(picture.data.split(",")[1]), (c) => c.charCodeAt(0));
+    source = await createImageBitmap(new Blob([bytes]));
+  } else if (picture.svg) {
+    url = URL.createObjectURL(new Blob([picture.svg], { type: "image/svg+xml" }));
+    source = new Image();
+    source.src = url;
+    await source.decode();
+  } else return null;
+  try {
+    const long = Math.max(source.width, source.height);
+    if (!long) return null;
+    const scale = Math.min(Math.max(400 / long, 1), 800 / long);
+    const [w, h] = [source.width * scale, source.height * scale].map(Math.round);
+    const margin = Math.round(Math.max(w, h) * 0.1);
+    const canvas = new OffscreenCanvas(w + 2 * margin, h + 2 * margin);
+    const pen = canvas.getContext("2d");
+    pen.fillStyle = "#fff";
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.imageSmoothingEnabled = false;
+    pen.drawImage(source, margin, margin, w, h);
+    const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(text);
+  } finally {
+    if (url) URL.revokeObjectURL(url);
+  }
+}
+
+const spaced = (code) => (code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code);
+
+/** The key is in: the first code, and how to finish. */
+function showAdded() {
+  const { item, code, seconds, filled } = added;
+  const li = $("row").content.cloneNode(true).firstElementChild;
+  li.querySelector(".tile").textContent = [...item.title][0].toUpperCase();
+  li.querySelector(".tile").style.color = TINTS[0];
+  li.querySelector("b").textContent = spaced(code);
+  li.querySelector("b").classList.add("code");
+  li.querySelector("small").textContent = [item.username, `${seconds} s left`].filter(Boolean).join(" · ");
+  const action = li.querySelector(".do");
+  action.textContent = filled ? "Filled" : "Fill";
+  action.classList.add("shown");
+  li.firstElementChild.onclick = reallySeen(async () => {
+    const problem = await fillCode(page, item.id, true);
+    if (problem) return say(problem);
+    added.filled = true;
+    action.textContent = "Filled";
+  });
+  $("heading").textContent = `Added to ${item.title}`;
+  $("rows").replaceChildren(li);
+  $("note").textContent = `${filled ? "Send the form to finish turning it on." : "Type this code on the site to finish."} If you stop before that, the key can be removed in Veyl's editor.`;
+  $("switch").hidden = true;
+  $("problem").textContent = "";
+  size();
+}
+
+/** Counts down, and fetches the next code when this one runs out. */
+setInterval(async () => {
+  if (!added) return;
+  added.seconds -= 1;
+  if (added.seconds <= 0) {
+    const reply = await ask({ type: "code", id: added.item.id, url: page.url });
+    if (reply.type !== "code") return;
+    Object.assign(added, { code: reply.code, seconds: reply.seconds_left });
+    const filled = added.filled;
+    showAdded();
+    // The old code went into the page: it no longer works.
+    if (filled) $("rows").querySelector(".do").textContent = "Fill";
+    added.filled = false;
+    return;
+  }
+  const small = $("rows").querySelector("small");
+  if (small) small.textContent = [added.item.username, `${added.seconds} s left`].filter(Boolean).join(" · ");
+}, 1000);
 
 /** The one row of a suggested password. */
 function suggestion() {
@@ -138,6 +251,7 @@ function shut(reply, empty) {
 
 async function refresh() {
   if (kind === "new") return suggest();
+  if (added) return;
   const reply = await ask({ type: "list", url: page.url });
   if (reply.type === "list" && kind === "code") reply.matches = reply.matches.filter((m) => m.totp);
   const text = JSON.stringify(reply);
@@ -152,6 +266,10 @@ async function refresh() {
   $("list").hidden = false;
   $("shut").hidden = true;
   if (kind === "code") $("heading").textContent = "Fill a 2FA code";
+  if (kind === "setup") {
+    $("heading").textContent = "Keep 2FA codes in Veyl?";
+    $("note").textContent = "Reads the QR code on this page. If there is none, the setup key written under it.";
+  }
   const titled = new Set(reply.matches.map((m) => m.title)).size > 1;
   $("rows").replaceChildren(...reply.matches.map((m, i) => row(m, i, titled)));
   $("profile").textContent = reply.profile;

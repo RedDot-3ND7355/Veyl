@@ -26,7 +26,7 @@ extension, see [docs/BROWSER.md](docs/BROWSER.md).
 | Option | What it does |
 | --- | --- |
 | `--demo` | Opens sample vaults that are deleted afterwards |
-| `--background` | Starts minimized; used by **Start with Windows** |
+| `--background` | Starts in the tray (or minimized); used by **Start with Windows** |
 | `--data-dir FOLDER` | Keeps vaults in a folder you choose |
 
 On Windows, vaults are kept in `%LOCALAPPDATA%\Veyl`. The folder is safe to copy
@@ -39,7 +39,7 @@ Put `veyl.exe`, `veyl-host.exe`, `extension/` and `installer/START-HERE.txt` in 
 folder, then, with NSIS installed:
 
 ```
-makensis -DVERSION=0.7.0 -DFILES=/path/to/folder -DOUT=/path/to/Veyl-Setup.exe installer/veyl.nsi
+makensis -DVERSION=0.8.0 -DFILES=/path/to/folder -DOUT=/path/to/Veyl-Setup.exe installer/veyl.nsi
 ```
 
 It installs for the current user, without administrator rights. Uninstalling leaves

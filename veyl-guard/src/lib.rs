@@ -10,6 +10,7 @@ mod heap;
 mod locked;
 mod process;
 mod session;
+pub mod tray;
 
 pub use caller::{browser_of, parent_of, program_of};
 pub use heap::WipingHeap;

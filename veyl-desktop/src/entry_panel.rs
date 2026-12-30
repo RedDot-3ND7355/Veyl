@@ -412,24 +412,48 @@ fn totp_section(ui: &mut Ui, key: Id, text: &mut String) -> bool {
             widgets::text(ui, "2FA codes", title(16.0), TEXT);
             widgets::text(
                 ui,
-                "When the site shows a QR code, choose \"Can't scan it?\" there and paste the \
-                 setup key it gives, or an otpauth:// link.",
+                "Paste a picture of the site's QR code, or the setup key it gives under \
+                 \"Can't scan it?\".",
                 body(14.0),
                 SOFT,
             );
+            // What the last paste of a picture did: read it, or why not.
+            let pasted = key.with("pasted");
+            let mut changed = false;
+            let width = ui.available_width();
+            if widgets::button(ui, "Paste QR picture", Kind::Plain, Some(width)).clicked() {
+                let outcome = match crate::qr::key_on_clipboard() {
+                    Ok(link) => {
+                        *text = link.expose().to_owned();
+                        changed = true;
+                        Ok(())
+                    }
+                    Err(why) => Err(why),
+                };
+                ui.ctx().data_mut(|d| d.insert_temp(pasted, outcome));
+            }
             let field = Field {
                 label: "Setup key",
                 hint: "Paste it here",
                 mono: true,
                 ..Default::default()
             };
-            let changed = field.show(ui, key, text).changed();
+            if field.show(ui, key, text).changed() {
+                changed = true;
+                ui.ctx().data_mut(|d| d.remove::<Result<(), &'static str>>(pasted));
+            }
+            let outcome: Option<Result<(), &'static str>> = ui.ctx().data(|d| d.get_temp(pasted));
+            if let Some(Err(why)) = outcome {
+                widgets::text(ui, why, body(14.0), WARN);
+            }
             match totp_of(text) {
                 Ok(None) => {}
                 Ok(Some(totp)) => {
                     let code = totp.now();
+                    let how =
+                        if outcome == Some(Ok(())) { "Read from the picture" } else { "Works" };
                     let line = format!(
-                        "Works. The code now is {}: type it on the site to finish.",
+                        "{how}. The code now is {}: type it on the site to finish.",
                         spaced(code.digits.expose())
                     );
                     widgets::text(ui, line, body(14.0), GOOD);

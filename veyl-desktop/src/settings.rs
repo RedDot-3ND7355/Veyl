@@ -29,6 +29,61 @@ pub struct Settings {
     pub backup_folder: Option<PathBuf>,
     /// Look for passwords in known breaches. The one thing that goes online.
     pub breach_check: bool,
+    /// The window's X hides Veyl in the tray instead of quitting.
+    pub close_to_tray: bool,
+    /// Windows has said once that Veyl keeps running in the tray.
+    pub told_tray: bool,
+    /// The group Settings opens on: the one looked at last.
+    #[serde(deserialize_with = "or_default")]
+    pub settings_group: Group,
+}
+
+/// A value this Veyl does not know, from a newer one, is no reason to drop
+/// every other preference.
+fn or_default<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(
+    d: D,
+) -> Result<T, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+/// The groups that Settings is split into.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Group {
+    #[default]
+    Locking,
+    Unlock,
+    Online,
+    Data,
+    App,
+    Profile,
+}
+
+impl Group {
+    pub const ALL: [Self; 6] =
+        [Self::Locking, Self::Unlock, Self::Online, Self::Data, Self::App, Self::Profile];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Locking => "Locking & privacy",
+            Self::Unlock => "Unlock & recovery",
+            Self::Online => "Browser & online",
+            Self::Data => "Your data",
+            Self::App => "App & look",
+            Self::Profile => "This profile",
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            Self::Locking => "When Veyl locks, what it hides",
+            Self::Unlock => "Password, PIN, Windows Hello",
+            Self::Online => "Extension, breach check",
+            Self::Data => "Backups, import, export",
+            Self::App => "Startup, tray, text size",
+            Self::Profile => "Name, colour, delete",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +116,9 @@ impl Default for Settings {
             lock_with_system: true,
             backup_folder: None,
             breach_check: false,
+            close_to_tray: true,
+            told_tray: false,
+            settings_group: Group::Locking,
         }
     }
 }
@@ -89,5 +147,36 @@ impl Settings {
         if let Ok(json) = serde_json::to_vec_pretty(self) {
             let _ = fs::write(dir.join(FILE), json);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_from_before_the_tray_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = r#"{"lock_minutes": 15, "browser": true, "breach_check": true}"#;
+        fs::write(dir.path().join(FILE), old).unwrap();
+        let s = Settings::load(dir.path());
+        assert_eq!(s.lock_minutes, 15);
+        assert!(s.browser && s.breach_check);
+        assert!(s.close_to_tray && !s.told_tray);
+        assert_eq!(s.settings_group, Group::Locking);
+    }
+
+    #[test]
+    fn an_unknown_group_keeps_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let newer = r#"{"lock_minutes": 1, "settings_group": "Sharing", "close_to_tray": false}"#;
+        fs::write(dir.path().join(FILE), newer).unwrap();
+        let s = Settings::load(dir.path());
+        assert_eq!((s.lock_minutes, s.close_to_tray), (1, false));
+        assert_eq!(s.settings_group, Group::Locking);
+
+        s.save(dir.path());
+        let back = Settings::load(dir.path());
+        assert_eq!(back.settings_group, Group::Locking);
     }
 }

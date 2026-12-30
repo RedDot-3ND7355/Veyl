@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Veyl",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Fills and saves logins with the Veyl app on your computer, only when you ask.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5saht+LhPs3Zr5NokcXI01gFMVOuoB/qf3eFFWhKfGF7uOK0iBIMsPb46SkuuIHMEhhC9Jv5wb7vB6Fsu/wgm2JPlkTp6HVXdAfo7Wy3rxipjsR15tCU12B6dwnWsFiEBSo/DrW962jQq7qQJUVxwUiIqyZKddn2IPNcaZ04LeoOf1k/v7psDTCP5CdtW0A7+xlsmxD9i02zEE6J+SiowloWxiOxy6urOOamtKybbk2toXG86Z3UDpNJLkaK/X5kYrlAdDJVVNFVy7wcZ5na/2OZ+IwRhOkxnpwQMfFyZnhvD5EYIA1UVdEXs6pXHivG3vWaDowYsOGRK+1AdBmB7wIDAQAB",
   "minimum_chrome_version": "127",
@@ -41,7 +41,7 @@
     }
   },
   "content_security_policy": {
-    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'"
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:"
   },
   "optional_host_permissions": [
     "https://*/*"

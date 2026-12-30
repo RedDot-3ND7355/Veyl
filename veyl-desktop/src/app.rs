@@ -25,7 +25,7 @@ use crate::{
     settings::{Motion, Settings},
     setup::Setup,
     theme::{self, *},
-    vault_view::Open,
+    vault_view::{Open, View},
     widgets,
 };
 
@@ -77,12 +77,19 @@ pub struct Veyl {
     pub asking: Option<String>,
     /// Browsers that were told no. Until Veyl closes.
     pub refused: Vec<String>,
+    pub tray: Option<crate::tray::Link>,
+    /// Quit was picked, so the window really closes.
+    pub quitting: bool,
+    /// Whether Windows starts Veyl, and when that was asked.
+    pub starts_up: Option<(bool, Instant)>,
 }
 
 struct Toast {
     text: String,
     until: Instant,
     countdown: bool,
+    /// A button in it, and where it leads.
+    action: Option<(&'static str, View)>,
 }
 
 const SHOW: &str = "show";
@@ -165,10 +172,18 @@ impl Veyl {
             lock_now,
             asking: None,
             refused: Vec::new(),
+            tray: None,
+            quitting: false,
+            starts_up: None,
         };
         app.apply_settings();
         app.go_to_start(None);
         app.start_bridge_if_wanted();
+        // Tests leave the real tray alone.
+        if !cfg!(test) {
+            let look = app.tray_look();
+            app.tray = crate::tray::Link::new(ctx, look);
+        }
         if demo {
             app.start_demo();
         }
@@ -284,7 +299,15 @@ impl Veyl {
 
     pub fn say(&mut self, text: impl Into<String>) {
         let until = Instant::now() + Duration::from_secs(4);
-        self.toast = Some(Toast { text: text.into(), until, countdown: false });
+        self.toast = Some(Toast { text: text.into(), until, countdown: false, action: None });
+    }
+
+    /// Says something with a button that opens `view`. Stays a little longer,
+    /// to give time to reach it.
+    pub fn say_with(&mut self, text: impl Into<String>, button: &'static str, view: View) {
+        let until = Instant::now() + Duration::from_secs(8);
+        let action = Some((button, view));
+        self.toast = Some(Toast { text: text.into(), until, countdown: false, action });
     }
 
     pub fn copy(&mut self, what: &str, text: &Secret) -> bool {
@@ -296,7 +319,8 @@ impl Veyl {
         let ok = self.clipboard.copy(text.clone(), keep);
         if ok {
             let text = format!("{what} copied");
-            self.toast = Some(Toast { text, until: Instant::now() + keep, countdown: true });
+            let until = Instant::now() + keep;
+            self.toast = Some(Toast { text, until, countdown: true, action: None });
         } else {
             self.say("The clipboard is not available right now");
         }
@@ -327,9 +351,11 @@ impl Veyl {
         } else {
             toast.text.clone()
         };
+        let action = toast.action.clone();
+        let mut go = None;
         egui::Area::new(Id::unique("toast"))
             .order(Order::Tooltip)
-            .interactable(false)
+            .interactable(action.is_some())
             .anchor(Align2::CENTER_BOTTOM, [0.0, -22.0])
             .show(ui.ctx(), |ui| {
                 egui::Frame::NONE
@@ -339,9 +365,25 @@ impl Veyl {
                     .inner_margin(egui::Margin::symmetric(20, 13))
                     .show(ui, |ui| {
                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                        widgets::text(ui, text, bold(15.0), TEXT);
+                        ui.horizontal(|ui| {
+                            widgets::text(ui, text, bold(15.0), TEXT);
+                            if let Some((label, view)) = action {
+                                ui.add_space(8.0);
+                                if widgets::button(ui, label, widgets::Kind::Plain, None).clicked()
+                                {
+                                    go = Some(view);
+                                }
+                            }
+                        });
                     });
             });
+        if let Some(view) = go {
+            self.toast = None;
+            if let Screen::Open(open) = &mut self.screen {
+                open.go(view);
+            }
+            return;
+        }
         ui.ctx().request_repaint_after(left.min(Duration::from_millis(250)));
     }
 }
@@ -387,9 +429,13 @@ impl eframe::App for Veyl {
         }
         // After the lock check, so that a vault past its time is never read.
         self.answer_browser();
+        self.tend_tray();
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        if ui.input(|i| i.viewport().close_requested()) {
+            self.close_to_tray();
+        }
         if ui.input(|i| !i.events.is_empty()) {
             self.last_active = SystemTime::now();
         }
