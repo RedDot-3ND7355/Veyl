@@ -3,6 +3,7 @@ name = "veyl-desktop"
 description = "Veyl password manager, desktop app"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [[bin]]

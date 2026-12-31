@@ -3,6 +3,7 @@ name = "veyl-guard"
 description = "The parts of Veyl that need the operating system's help, and unsafe code"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]

@@ -1,5 +1,15 @@
 # Security notes
 
+## Reporting a security hole
+
+Please report it privately, not in a public issue: on GitHub, open Veyl's
+**Security** tab and choose **Report a vulnerability**. Only you and the maintainer
+see the report.
+
+Say what you found and, if you can, the steps to show it. You will get an answer as
+soon as possible. Once a fix is released, the report can be made public, with credit
+to you if you want it.
+
 ## Protected
 
 - **Someone copies the vault folder.** They must guess the master password, at

@@ -60,6 +60,17 @@ the vaults in `%LOCALAPPDATA%\Veyl`.
 | `docs/FORMAT.md` | The vault file, byte by byte |
 | `docs/SECURITY.md` | What Veyl protects against, and what it does not |
 
+## Security holes
+
+Please report them privately, as [SECURITY.md](docs/SECURITY.md#reporting-a-security-hole)
+explains, not in a public issue.
+
+## License
+
+Veyl is free and open source, under the [Mozilla Public License 2.0](LICENSE). You may
+use, change and share it. If you share a changed copy, the changed Veyl files must stay
+under the same license, with their source available.
+
 ## Credits
 
 Passphrases use the [EFF Large Wordlist](https://www.eff.org/dice) by the Electronic

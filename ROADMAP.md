@@ -25,7 +25,7 @@ Veyl.** Reaching 1.0 does not change that.
 - [x] Newer encryption libraries, once vaults from every earlier version are shown to
       open with them
 - [ ] Tested with a real screen reader
-- [ ] A license, and a private way to report security holes
+- [x] A license, and a private way to report security holes
 
 ## After 1.0
 
@@ -38,7 +38,6 @@ Veyl.** Reaching 1.0 does not change that.
 - [ ] Firefox
 - [ ] Sync through a folder of your own, such as OneDrive, with no Veyl server
 - [ ] A phone app
-- [ ] A system tray icon with Open, Lock and Quit
 - [ ] Cards and identities
 - [ ] File attachments
 - [ ] Filling logins in desktop apps

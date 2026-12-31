@@ -3,6 +3,7 @@ name = "veyl-host"
 description = "Passes messages between the Veyl browser extension and the Veyl app"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]
