@@ -8,4 +8,7 @@ ignore = [
     # that accessibility uses are already on fixed versions.
     "RUSTSEC-2026-0740",
     "RUSTSEC-2026-0741",
+    # zbus 4 again, through keyring: a deadlock can stop a D-Bus service from
+    # answering. Linux only, as above; zbus 5 is on the fixed 5.19.3.
+    "RUSTSEC-2026-0752",
 ]
