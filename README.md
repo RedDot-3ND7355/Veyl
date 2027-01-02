@@ -35,15 +35,22 @@ Veyl also makes a backup each day: see Settings.
 
 ## Build the Windows installer
 
-Put `veyl.exe`, `veyl-host.exe`, `extension/` and `installer/START-HERE.txt` in one
-folder, then, with NSIS installed:
+On Windows, with Rust installed:
 
 ```
-makensis -DVERSION=0.8.0 -DFILES=/path/to/folder -DOUT=/path/to/Veyl-Setup.exe installer/veyl.nsi
+powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
 
-It installs for the current user, without administrator rights. Uninstalling leaves
-the vaults in `%LOCALAPPDATA%\Veyl`.
+This builds Veyl, packs it into `veyl-setup`, and leaves `Veyl-Setup-<version>.exe`,
+a zip of the same files, and their checksums in `target\dist`.
+
+Setup installs for the current user, without administrator rights, and updates a
+copy that is already there: a running Veyl is asked to lock and quit first. It adds
+itself to Installed apps as **Uninstall Veyl**, which leaves the vaults in
+`%LOCALAPPDATA%\Veyl`. `--quiet` installs or uninstalls without a window.
+
+To try setup without installing anything, set `VEYL_SETUP_SANDBOX` to an empty
+folder: it then puts everything in that folder and under a test registry key.
 
 ## Layout
 
@@ -55,7 +62,8 @@ the vaults in `%LOCALAPPDATA%\Veyl`.
 | `veyl-host/` | The helper that connects browsers to the app |
 | `extension/` | The browser extension |
 | `fuzz/` | Feeds damaged data to the parts that read it |
-| `installer/` | The Windows installer (NSIS) |
+| `veyl-setup/` | Veyl Setup, the Windows installer and uninstaller |
+| `installer/` | The script that builds it, and the notes that go with it |
 | `docs/BROWSER.md` | Setting up and using the extension |
 | `docs/FORMAT.md` | The vault file, byte by byte |
 | `docs/SECURITY.md` | What Veyl protects against, and what it does not |

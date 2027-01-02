@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["veyl-core", "veyl-desktop", "veyl-guard", "veyl-host"]
+members = ["veyl-core", "veyl-desktop", "veyl-guard", "veyl-host", "veyl-setup"]
 
 
 [workspace.package]

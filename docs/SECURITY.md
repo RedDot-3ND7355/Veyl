@@ -158,6 +158,13 @@ data and one build, so it is evidence, not proof. It was not repeated on Windows
   only whether a vault is open and when it locks, never a name.
 - One copy of the app runs at a time for each data folder. Starting it again
   brings the first one forward.
+- **Setup** installs for your account only and never asks for administrator rights.
+  Before it replaces Veyl, it asks the copy running from that folder to lock and
+  quit, as **Quit Veyl** in the tray does. Any program running as you could send that
+  request too; it can do no more than end Veyl, which such a program can do anyway.
+  Uninstalling removes only the files setup put there, the shortcuts, the browser
+  helper if it belongs to that copy, and a **Start with Windows** entry for that copy.
+  It never touches the vaults.
 - Veyl locks when Windows locks, sleeps, signs out or switches user, unless you turn
   that off. An unfinished edit is dropped then, as with the timer.
 
@@ -224,7 +231,9 @@ filled into it.
   invisible, fake clicks, or use the strictest security headers.
 - 4,000 randomly damaged vault files: each was refused, with no crash.
 - Every control has a name for screen readers and can be reached by keyboard.
-- The installer and uninstaller, under Wine.
+- Setup and the uninstaller in a sandbox folder on Windows 11, including updating
+  over a running Veyl, which locks and quits when asked. The setup before 1.0 was
+  tested under Wine.
 - On GitHub, at each change: all tests on real Windows and on Linux, known holes in
   libraries, and random damaged vaults, websites and messages.
 

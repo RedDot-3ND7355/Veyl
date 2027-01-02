@@ -20,7 +20,7 @@ Veyl.** Reaching 1.0 does not change that.
 
 ## 1.0: ready to share
 
-- [ ] A new installer in Veyl's own style
+- [x] A new installer in Veyl's own style
 - [ ] Windows Hello, locking with Windows and the extension confirmed on real PCs
 - [x] Newer encryption libraries, once vaults from every earlier version are shown to
       open with them

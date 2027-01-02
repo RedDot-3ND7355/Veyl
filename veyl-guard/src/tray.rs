@@ -38,6 +38,13 @@ pub fn icon_size() -> u32 {
 
 pub use imp::Tray;
 
+/// Asks each running Veyl started from `program` to lock and quit, as Quit Veyl
+/// in its menu does. Setup uses this before it replaces the program. Says how
+/// many were asked; one older than 1.0 does not answer.
+pub fn ask_to_quit(program: &std::path::Path) -> usize {
+    imp::ask_to_quit(program)
+}
+
 /// Hides a window that was made hidden, so that it stays so after the program
 /// draws it the first time. For starting in the tray.
 pub fn keep_hidden(window: isize) {
@@ -90,6 +97,10 @@ mod imp {
     }
 
     pub fn keep_hidden(_window: isize) {}
+
+    pub fn ask_to_quit(_program: &std::path::Path) -> usize {
+        0
+    }
 }
 
 #[cfg(windows)]
@@ -113,12 +124,13 @@ mod imp {
                 },
                 WindowsAndMessaging::{
                     AppendMenuW, CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-                    DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos,
-                    GetMessageW, GetSystemMetrics, PostMessageW, PostQuitMessage, RegisterClassW,
-                    RegisterWindowMessageW, SetForegroundWindow, SetMenuDefaultItem, ShowWindow,
-                    TrackPopupMenuEx, HICON, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG,
-                    SM_CXSMICON, SM_MENUDROPALIGNMENT, SW_HIDE, SW_SHOWMINNOACTIVE, TPM_LEFTALIGN,
-                    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE,
+                    DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowExW,
+                    GetCursorPos, GetMessageW, GetSystemMetrics, GetWindowThreadProcessId,
+                    PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+                    SetForegroundWindow, SetMenuDefaultItem, ShowWindow, TrackPopupMenuEx, HICON,
+                    MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON,
+                    SM_MENUDROPALIGNMENT, SW_HIDE, SW_SHOWMINNOACTIVE, TPM_LEFTALIGN, TPM_NONOTIFY,
+                    TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE,
                     WM_CONTEXTMENU, WM_DESTROY, WM_NULL, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
                 },
             },
@@ -130,6 +142,34 @@ mod imp {
     /// From the app: the look or a notification changed.
     const CHANGED: u32 = WM_APP + 2;
     const NIN_KEYSELECT: u32 = NIN_SELECT + 1;
+    /// From setup: lock and quit.
+    const ASKED_TO_QUIT: u32 = WM_APP + 3;
+
+    pub fn ask_to_quit(program: &std::path::Path) -> usize {
+        let wanted = program.to_string_lossy().to_lowercase();
+        let mut asked = 0;
+        let mut window: HWND = std::ptr::null_mut();
+        // A few at most; the limit only guards against a list that changes.
+        for _ in 0..64 {
+            // SAFETY: looks for top-level windows of a class, after `window`.
+            window = unsafe {
+                FindWindowExW(std::ptr::null_mut(), window, w!("VeylTray"), std::ptr::null())
+            };
+            if window.is_null() {
+                break;
+            }
+            let mut pid = 0;
+            // SAFETY: writes one number.
+            unsafe { GetWindowThreadProcessId(window, &mut pid) };
+            let same = crate::program_of(pid)
+                .is_some_and(|p| p.to_string_lossy().to_lowercase() == wanted);
+            // SAFETY: a message with no pointers in it.
+            if same && unsafe { PostMessageW(window, ASKED_TO_QUIT, 0, 0) } != 0 {
+                asked += 1;
+            }
+        }
+        asked
+    }
 
     const OPEN: usize = 1;
     const LOCK: usize = 2;
@@ -492,6 +532,7 @@ mod imp {
                 with_state(update);
                 None
             }
+            ASKED_TO_QUIT => Some(Pick::Quit),
             WM_CLOSE => {
                 let data = with_state(|s| base(s));
                 // SAFETY: removes our own icon, then our own window.
