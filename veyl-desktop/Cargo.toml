@@ -35,7 +35,7 @@ features = ["accesskit", "clipboard", "default_fonts", "glow", "wayland", "x11"]
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
 winreg = "0.56"
 raw-window-handle = "0.6"
-windows = { version = "0.62", features = ["Security_Credentials", "Security_Cryptography", "Storage_Streams"] }
+windows = { version = "0.101", features = ["Security_Credentials", "Security_Cryptography", "Storage_Streams"] }
 rfd = { version = "0.15", default-features = false }
 
 [build-dependencies]
